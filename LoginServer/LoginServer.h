@@ -8,7 +8,6 @@ public:
     ~LoginServer();
 
 private:
-    TimerId id_;
     EventLoop* loop_;
     LoginServer(EventLoop* eventloop);
     virtual TcpConnection::Ptr OnConnect(int socket);

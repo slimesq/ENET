@@ -111,8 +111,6 @@ private:
     static int decodeString(char const* data, int size, std::string& amf_string);
     static int decodeObject(char const* data, int size, AmfObjects& amf_objs);
     static uint16_t decodeInt16(char const* data, int size);
-    static uint32_t decodeInt24(char const* data, int size);
-    static uint32_t decodeInt32(char const* data, int size);
 
     AmfObject m_obj;
     AmfObjects m_objs;
@@ -148,7 +146,6 @@ public:
 private:
     void encodeInt8(int8_t value);
     void encodeInt16(int16_t value);
-    void encodeInt24(int32_t value);
     void encodeInt32(int32_t value);
     void realloc(uint32_t size);
 

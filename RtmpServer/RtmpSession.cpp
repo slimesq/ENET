@@ -21,10 +21,8 @@ void RtmpSession::AddSink(std::shared_ptr<RtmpSink> sink)
         aac_sequence_header_ = nullptr;
         avc_sequence_header_size_ = 0;
         aac_sequence_header_size_ = 0;
-        has_publisher_ = true;
         publisher_ = sink;
     }
-    return;
 }
 
 void RtmpSession::RemoveSink(std::shared_ptr<RtmpSink> sink)
@@ -36,7 +34,6 @@ void RtmpSession::RemoveSink(std::shared_ptr<RtmpSink> sink)
         aac_sequence_header_ = nullptr;
         avc_sequence_header_size_ = 0;
         aac_sequence_header_size_ = 0;
-        has_publisher_ = false;
     }
     rtmp_sinks_.erase(sink->GetId());
 }
@@ -45,7 +42,7 @@ int RtmpSession::GetClients()
 {
     std::lock_guard<std::mutex> lock(mutex_);
     int clients = 0;
-    for (auto iter : rtmp_sinks_)
+    for (auto const& iter : this->rtmp_sinks_)
     {
         auto conn = iter.second.lock();
         if (conn != nullptr)
@@ -113,7 +110,6 @@ void RtmpSession::SendMediaData(uint8_t type,
             iter++;
         }
     }
-    return;
 }
 
 std::shared_ptr<RtmpConnection> RtmpSession::GetPublisher()

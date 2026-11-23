@@ -9,5 +9,4 @@ public:
 protected:
     bool OnRead(BufferReader& buffer);
     void HandleMessage(BufferReader& buffer);
-    void Clear();
 };

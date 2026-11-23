@@ -16,7 +16,6 @@ protected:
 
 private:
     FILE* file_;
-    bool isConnect_;
     int sockfd_;
     struct sysinfo info_;
     Monitor_body Monitor_info_;

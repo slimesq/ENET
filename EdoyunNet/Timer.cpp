@@ -1,53 +1,109 @@
 #include "Timer.h"
 
-TimerId TimerQueue::AddTimer(TimerEvent const& event, uint32_t mesc)
-{
-    int64_t time_point = GetTimeNow();
-    TimerId timer_id = ++last_timer_id_;
+#include <exception>
+#include <limits>
 
-    auto timer = std::make_shared<Timer>(event, mesc);
-    timer->SetNextTimeOut(time_point);
-    timers_.emplace(timer_id, timer);
-    events_.emplace(std::pair<int64_t, TimerId>(time_point + mesc, timer_id), timer);
-    return timer_id;
+TimerId TimerQueue::AddTimer(TimerEvent const& _event, uint32_t _mesc)
+{
+    auto const timePoint{this->GetTimeNow()};
+    auto const timer{std::make_shared<Timer>(_event, _mesc)};
+    timer->SetNextTimeOut(timePoint);
+
+    const std::lock_guard<std::mutex> lock{this->m_mutex};
+    if (this->timers_.size() == std::numeric_limits<TimerId>::max())
+    {
+        return 0;
+    }
+    do
+    {
+        ++this->last_timer_id_;
+    } while (this->last_timer_id_ == 0 || this->timers_.count(this->last_timer_id_) != 0);
+
+    const TimerId timerId{this->last_timer_id_};
+    auto const registered{this->timers_.emplace(timerId, timer).first};
+    try
+    {
+        this->events_.emplace(std::pair<int64_t, TimerId>{timer->getNextTimeOut(), timerId}, timer);
+    }
+    catch (...)
+    {
+        this->timers_.erase(registered);
+        throw;
+    }
+    return timerId;
 }
 
-void TimerQueue::RemoveTimer(TimerId timerId)
+void TimerQueue::RemoveTimer(TimerId _timerId)
 {
-    auto iter = timers_.find(timerId);
-    if (iter != timers_.end())
+    // 保留到解锁后，以免捕获对象的析构在持锁时重新进入队列。
+    std::shared_ptr<Timer> timer;
     {
-        int64_t timeout = iter->second->getNextTimeOut();
-        events_.erase(std::pair<int64_t, TimerId>(timeout, timerId));
-        timers_.erase(timerId);
+        const std::lock_guard<std::mutex> lock{this->m_mutex};
+        auto const registered{this->timers_.find(_timerId)};
+        if (registered == this->timers_.end())
+        {
+            return;
+        }
+
+        timer = std::move(registered->second);
+        this->events_.erase(std::pair<int64_t, TimerId>{timer->getNextTimeOut(), _timerId});
+        this->timers_.erase(registered);
     }
 }
 
 void TimerQueue::HandleTimerEvent()
 {
-    if (!timers_.empty())
+    auto const scanTime{this->GetTimeNow()};
+    for (;;)
     {
-        int64_t timepoint = GetTimeNow();
-        while (!timers_.empty() && events_.begin()->first.first <= timepoint)
+        decltype(this->events_)::node_type event;
         {
-            TimerId timerId = events_.begin()->first.second;
-            if (events_.begin()->first.second)
+            const std::lock_guard<std::mutex> lock{this->m_mutex};
+            auto const next{this->events_.begin()};
+            if (next == this->events_.end() || next->first.first > scanTime)
             {
-                bool flag = events_.begin()->second->evenrt_callbak_();
-                if (flag)  //反复执行
+                return;
+            }
+
+            // 执行中的任务只保留 ID 登记，RemoveTimer 仍可取消其后续执行。
+            event = this->events_.extract(next);
+        }
+
+        auto const timerId{event.key().second};
+        auto const& timer{event.mapped()};
+        bool repeat{false};
+        std::exception_ptr callbackError;
+        try
+        {
+            repeat = timer->evenrt_callbak_();
+        }
+        catch (...)
+        {
+            callbackError = std::current_exception();
+        }
+
+        {
+            const std::lock_guard<std::mutex> lock{this->m_mutex};
+            auto const registered{this->timers_.find(timerId)};
+            if (registered != this->timers_.end() && registered->second == timer)
+            {
+                if (repeat)
                 {
-                    events_.begin()->second->SetNextTimeOut(timepoint);
-                    auto timePtr = std::move(events_.begin()->second);
-                    events_.erase(events_.begin());
-                    events_.emplace(std::pair<int64_t, TimerId>(timePtr->getNextTimeOut(), timerId),
-                                    timePtr);
+                    // 0 ms 任务首次立即到期，续排时避开当前这轮扫描。
+                    timer->SetNextTimeOut(scanTime + (timer->interval_ == 0 ? 1 : 0));
+                    event.key().first = timer->getNextTimeOut();
+                    this->events_.insert(std::move(event));
                 }
-                else  //一次性
+                else
                 {
-                    events_.erase(events_.begin());
-                    timers_.erase(timerId);
+                    this->timers_.erase(registered);
                 }
             }
+        }
+
+        if (callbackError)
+        {
+            std::rethrow_exception(callbackError);
         }
     }
 }

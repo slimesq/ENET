@@ -1,0 +1,220 @@
+@startuml LoginServer
+title LoginServer UML 类图
+skinparam defaultFontName "Noto Sans CJK SC"
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam ArrowColor #475569
+skinparam packageStyle rectangle
+skinparam packageBorderColor #94A3B8
+skinparam classBackgroundColor #F8FAFC
+skinparam classBorderColor #64748B
+skinparam nodesep 35
+skinparam ranksep 55
+hide empty members
+
+package "构建与入口" #F1F5F9 {
+    class "CMakeLists.txt\n<size:11>LoginSvr · 编译本目录 5 个 .cpp</size>\n<size:11>链接 EdoyunNet、mysqlclient / mariadb</size>" as Build <<artifact>>
+    class "main.cpp\n<size:11>main()：EventLoop(1) → Create → Start</size>\n<size:11>getchar() 等待退出</size>" as Main <<artifact>>
+    Build -[hidden]right- Main
+}
+
+package "登录服务与连接" #EDF5FF {
+    class "LoginServer\n<size:11>LoginServer.h / LoginServer.cpp</size>" as LoginServer {
+        - loop_: EventLoop*
+        - client_: unique_ptr<TcpClient>
+        {static} + Create(eventloop): shared_ptr<LoginServer>
+        - OnConnect(socket): TcpConnection::Ptr
+    }
+    class "LoginConnection\n<size:11>LoginConnection.h / LoginConnection.cpp</size>" as LoginConnection {
+        # OnRead(buffer: BufferReader&): bool
+        # HandleMessage(buffer: BufferReader&): void
+        # IsTimeout(timestamp): bool
+        - HandleRegister(data: const packet_head*): void
+        - HandleLogin(data: const packet_head*): void
+        - HandleDestory(data: const packet_head*): void
+    }
+    class "TcpClient\n<size:11>TcpClient.h / TcpClient.cpp</size>" as TcpClient {
+        - file_: FILE*
+        - sockfd_: int
+        - info_: sysinfo
+        - Monitor_info_: Monitor_body
+        + Create(): void
+        + Connect(ip, port): bool
+        + Close(): void
+        + getMonitorInfo(): void
+        # get_mem_usage(): void
+        # Send(data, size): void
+    }
+}
+
+package "数据库访问" #ECF9F5 {
+    class "ORMManager\n<size:11>ORMManager.h / ORMManager.cpp</size>" as ORMManager {
+        {static} - instance_: unique_ptr<ORMManager>
+        - mysql_: MYSQL
+        {static} + GetInstance(): ORMManager*
+        + UserRegister(...): void
+        + UserLogin(usercode): MYSQL_ROW
+        + UserDestroy(usercode): void
+        + insertClient(...): void
+        # selectClientByUsercode(usercode): MYSQL_ROW
+        # deleteClientByUsercode(usercode): void
+    }
+}
+
+package "网络协议（#pragma pack：1 字节）" as Protocol #FFF8EA {
+    class "packet_head\n<size:11>define.h</size>" as PacketHead <<struct>> {
+        + len: uint16_t
+        + cmd: uint16_t
+    }
+    enum "Cmd" as Cmd {
+        Minotor
+        ERROR
+        Login
+        Register
+        Destory
+    }
+    enum "ResultCode" as ResultCode {
+        S_OK = 0
+        SERVER_ERROR
+        REQUEST_TIMEOUT
+        ALREADY_REDISTERED
+        USER_DISAPPEAR
+        ALREADY_LOGIN
+        VERFICATE_FAILED
+    }
+
+    package "登录请求" as Requests #FFFBF3 {
+        class "UserRegister" as UserRegister <<struct>> {
+            + code, name, passwd: array<char, 20>
+            + count: array<char, 12>
+            + timestamp: uint64_t
+            + SetCode(str), GetCode()
+            + SetName(str), GetName()
+            + SetCount(str), GetCount()
+            + SetPasswd(str), GetPasswd()
+        }
+        class "UserLogin" as UserLogin <<struct>> {
+            + code: array<char, 20>
+            + count: array<char, 12>
+            + passwd: array<char, 33>
+            + timestamp: uint64_t
+            + SetCode(str), GetCode()
+            + SetCount(str), GetCount()
+            + SetPasswd(str), GetPasswd()
+        }
+        class "UserDestory" as UserDestory <<struct>> {
+            + code: array<char, 20>
+            + SeCode(str): void
+            + GetCode(): string
+        }
+    }
+
+    package "登录应答" as Replies #FFFBF3 {
+        class "RegisterResult" as RegisterResult <<struct>> {
+            + resultCode: ResultCode
+        }
+        class "LoginResult" as LoginResult <<struct>> {
+            + resultCode: ResultCode
+            + port: uint16_t
+            + ctrSvrIp: array<char, 16>
+            + SetIp(str): void
+            + GetIp(): string
+        }
+    }
+
+    class "Monitor_body" as MonitorBody <<struct>> {
+        + mem: uint8_t
+        + ip: array<char, 16>
+        + port: uint16_t
+        + SetIp(str): void
+        + GetIp(): string
+    }
+    Cmd -[hidden]right- ResultCode
+}
+
+package "EdoyunNet · 外部类型" #F0F4FA {
+    class "TcpServer\n<size:11>EdoyunNet/TcpServer.h</size>" as TcpServer <<外部基类>> {
+        + Start(ip, port): bool
+        # virtual OnConnect(socket): TcpConnection::Ptr
+    }
+    class "TcpConnection\n<size:11>EdoyunNet/TcpConnection.h</size>" as TcpConnection <<外部基类>> {
+        + SetReadCallback(cb): void
+        + Send(data, size): void
+    }
+    class "EventLoop\n<size:11>EdoyunNet/EventLoop.h</size>" as EventLoop <<外部类型>> {
+        + AddTimer(event, mesc): TimerId
+        + GetTaskSchduler(): shared_ptr<TaskScheduler>
+    }
+    class "TaskScheduler\n<size:11>EdoyunNet/TaskScheduler.h</size>" as TaskScheduler <<外部类型>>
+    class "BufferReader\n<size:11>EdoyunNet/BufferReader.h</size>" as BufferReader <<外部类型>> {
+        + ReadableBytes(): uint32_t
+        + Peek(): char*
+        + Retrieve(len): void
+    }
+}
+
+package "外部运行环境" #F6F2FF {
+    class "MySQL / MariaDB C API\n<size:11>mysql.h · clients 表</size>" as MySqlApi <<外部API>> {
+        MYSQL / MYSQL_ROW / MYSQL_RES
+        mysql_init / mysql_real_connect / mysql_close
+        mysql_query / mysql_store_result
+        mysql_fetch_row / mysql_free_result
+    }
+    class "Linux / POSIX\n<size:11>sys/sysinfo.h · /proc/meminfo</size>" as LinuxApi <<外部API>> {
+        sysinfo / getline / MemAvailable
+        socket / connect / send / close
+    }
+    class "负载分配服务\n<size:11>接收 Monitor_body 的 TCP 对端</size>" as LoadBalance <<外部服务>>
+}
+
+Main ..> LoginServer : Create() → Start()
+Main ..> EventLoop : 值对象 · 1 个调度器
+Build ..> MySqlApi : find_path / find_library
+LoginServer -up-|> TcpServer
+LoginConnection -up-|> TcpConnection
+LoginServer --> EventLoop : loop_ · 非拥有
+LoginServer *-- "1" TcpClient : client_
+LoginServer ..> LoginConnection : OnConnect() 创建
+LoginServer ..> TaskScheduler : GetTaskSchduler().get()
+LoginConnection ..> BufferReader : 帧完整性检查 / Retrieve
+LoginConnection ..> ORMManager : GetInstance() · 请求处理
+LoginConnection ..> Requests : HandleMessage() 按 Cmd 分派
+LoginConnection ..> Replies : Send(reply, reply.len)
+LoginConnection ..> Cmd : Login / Register / Destory
+
+UserRegister -up-|> PacketHead
+UserLogin -up-|> PacketHead
+UserDestory -up-|> PacketHead
+RegisterResult -up-|> PacketHead
+LoginResult -up-|> PacketHead
+MonitorBody -up-|> PacketHead
+PacketHead ..> Cmd : cmd 对应命令值
+RegisterResult ..> ResultCode : resultCode
+LoginResult ..> ResultCode : resultCode
+
+TcpClient *-- "1" MonitorBody : Monitor_info_
+TcpClient ..> LinuxApi : 采集内存并发送
+TcpClient ..> LoadBalance : Connect() / Send()
+ORMManager ..> MySqlApi : 连接句柄 mysql_ · 查询 / 写入 / 删除
+EventLoop ..> TaskScheduler : 调度器接口
+
+LoginConnection -[hidden]down- PacketHead
+
+legend bottom left
+  **关系** 实心菱形＝值成员或 unique_ptr 持有；实线箭头＝非拥有引用；虚线箭头＝依赖；空心三角＝继承。
+  **启动** main 创建 EventLoop(1)，再创建 LoginServer 并调用继承的 TcpServer::Start。
+  **接入** OnConnect 经 GetTaskSchduler 选择调度器并创建 LoginConnection。构造函数设置读回调，TcpServer 设置断开回调并登记连接后，由 StartEvents() 注册读事件。
+  **报文** OnRead 循环调用 HandleMessage；完整报文按 Cmd 分派，不完整报文保留在 BufferReader。
+  **注册** HandleRegister → IsTimeout（60 秒）→ UserLogin 查询 code → UserRegister → insertClient → Send RegisterResult。
+  **登录** HandleLogin → IsTimeout → UserLogin → 检查 row[4] 的 online 状态 → insertClient → Send LoginResult。
+  登录成功时填写信令服务 IP 和端口。失败应答携带结果码，IP 为空字符串，端口为 0。
+  **注销** HandleDestory → UserDestroy → deleteClientByUsercode；数据库操作为删除 clients 中的记录。
+  **数据库** GetInstance 使用 call_once 创建单例；SQL 在 ORMManager.cpp 内执行 INSERT / SELECT / DELETE。
+  密码来自 ENET_DB_PASSWORD；连接参数由源码配置，省略具体值。该目录没有独立 SQL 或配置文件。
+  **上报** LoginServer 构造时创建 TcpClient；连接成功后立即上报，并通过 AddTimer 每 1000 ms 再次上报。
+  Create 使用 sysinfo 缓存 totalram；getMonitorInfo → get_mem_usage → MemAvailable → Monitor_body → Send。
+  定时回调返回 true 以重复执行。
+  覆盖 LoginServer 全部 11 个文件：4 个 class、7 个 struct、2 个 enum，共 13 个本地命名类型。
+  保留实际 API 与类型拼写（包括 Destory、Minotor、ALREADY_REDISTERED、SeCode）；外部类型单独分组。
+endlegend
+@enduml

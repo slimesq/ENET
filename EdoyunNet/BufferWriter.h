@@ -29,7 +29,7 @@ public:
 
     bool IsFull() const
     {
-        return ((int)buffer_.size() >= max_queue_length_ ? true : false);
+        return static_cast<int>(this->buffer_.size()) >= this->max_queue_length_;
     }
 
     uint32_t Size() const

@@ -11,7 +11,6 @@ protected:
     bool IsTimeout(uint64_t timestamp);
     bool OnRead(BufferReader& buffer);
     void HandleMessage(BufferReader& buffer);
-    void Clear();
 
 private:
     void HandleRegister(packet_head const* data);

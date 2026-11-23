@@ -10,7 +10,6 @@ public:
     ~LoadBanceConnection();
 
 protected:
-    void DisConnection();
     bool OnRead(BufferReader& buffer);
     bool IsTimeout(uint64_t timestamp);
     void HandleMessage(BufferReader& buffer);
@@ -18,6 +17,5 @@ protected:
     void HandleMinoterInfo(BufferReader& buffer);
 
 private:
-    int socket_;
     std::weak_ptr<LoadBanceServer> loadbance_server_;
 };

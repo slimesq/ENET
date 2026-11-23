@@ -7,13 +7,9 @@ LConnection::LConnection(TaskScheduler* scheduler, int socket) : TcpConnection(s
     });
     char buf[] = "sdfhcsdiuhvciadsbcvadsbfcia";
     Send(buf, sizeof(buf));
-    //
 }
 
-LConnection::~LConnection()
-{
-    Clear();
-}
+LConnection::~LConnection() = default;
 
 bool LConnection::OnRead(BufferReader& buffer)
 {
@@ -30,9 +26,4 @@ void LConnection::HandleMessage(BufferReader& buffer)
     buffer.ReadAll(str);
     printf("data: %s\n", str.c_str());
     Send(str.c_str(), str.size());
-    buffer.RetrieveAll();
-}
-
-void LConnection::Clear()
-{
 }

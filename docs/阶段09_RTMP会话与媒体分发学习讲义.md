@@ -269,7 +269,7 @@ TcpConnection::Close → OnClose → HandleDeleteStream
 
 该函数还清除 `is_playing_`、`is_publishing_`、`has_key_frame` 和 Chunk 上下文，但没有恢复 `state_`、清空 `stream_path_` 或主动关闭 TCP。
 
-`RemoveSink()` 按 `IsPublisher()` 清会话的配置缓存和 `has_publisher_`，再删除该 Sink。发布者移除后，不会在这里自动关闭所有播放器或向其发送结束通知。
+`RemoveSink()` 移除发布者时会清空会话的音视频配置缓存，再从 Sink 表中删除发布者记录。播放连接仍由各自的关闭流程处理。
 
 ### 7.3 3 秒回调负责移除空会话
 

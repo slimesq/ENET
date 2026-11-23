@@ -144,16 +144,6 @@ uint16_t AmfDecoder::decodeInt16(char const* data, int size)
     return ReadUint16BE((char*)data);
 }
 
-uint32_t AmfDecoder::decodeInt24(char const* data, int size)
-{
-    return ReadUint24BE((char*)data);
-}
-
-uint32_t AmfDecoder::decodeInt32(char const* data, int size)
-{
-    return ReadUint32BE((char*)data);
-}
-
 AmfEncoder::AmfEncoder(uint32_t size)
     : m_data(new char[size], std::default_delete<char[]>()), m_size(size)
 {
@@ -314,17 +304,6 @@ void AmfEncoder::encodeInt16(int16_t value)
 
     WriteUint16BE(m_data.get() + m_index, value);
     m_index += 2;
-}
-
-void AmfEncoder::encodeInt24(int32_t value)
-{
-    if ((m_size - m_index) < 1)
-    {
-        this->realloc(m_size + 1024);
-    }
-
-    WriteUint24BE(m_data.get() + m_index, value);
-    m_index += 3;
 }
 
 void AmfEncoder::encodeInt32(int32_t value)

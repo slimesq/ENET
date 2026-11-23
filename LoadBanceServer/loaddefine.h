@@ -2,6 +2,7 @@
 #define _LOADDEFINE_H_
 #include <cstdint>
 #include <array>
+#include <utility>
 #include "../LoginServer/define.h"
 
 #pragma pack(push, 1)
@@ -22,7 +23,7 @@ struct LoginReply : public packet_head
 {
     LoginReply() : packet_head()
     {
-        cmd = Login;  //如果请求超时，将这个cmd置为ERROR
+        cmd = Login;  // 查询失败时设为 ERROR
         len = sizeof(LoginReply);
         port = -1;
         ip.fill('\0');
@@ -31,15 +32,16 @@ struct LoginReply : public packet_head
     std::array<char, 16> ip;
 };
 
-typedef std::pair<int, Monitor_body*> MinotorPair;
+#pragma pack(pop)
+
+using MinotorPair = std::pair<int const, Monitor_body>;
 
 struct CmpByValue
 {
-    bool operator()(MinotorPair const& l, MinotorPair const& r)
+    bool operator()(MinotorPair const& _left, MinotorPair const& _right) const noexcept
     {
-        return l.second->mem < r.second->mem;  //排序，从小到大排序
+        return _left.second.mem < _right.second.mem;
     }
 };
 
-#pragma pack(pop)
 #endif

@@ -1,11 +1,14 @@
 #ifndef _CHANNEL_H_
 #define _CHANNEL_H_
+#include <cstdint>
 #include <functional>
 #include <memory>
 
+// IN、PRI、OUT、ERR、HUP 的位值与 Linux epoll 中对应的 EPOLL* 常量一致。
+// EpollTaskScheduler 在注册和分派事件时直接传递位掩码。
 enum EventType
 {
-    EVENT_NONE = 0,
+    EVENT_NONE = 0,  // 空掩码
     EVENT_IN = 1,
     EVENT_PRI = 2,
     EVENT_OUT = 4,
@@ -21,7 +24,7 @@ public:
     {
     }
 
-    ~Channel() {};
+    ~Channel(){};
 
     inline void SetReadCallback(EventCallback const& cb)
     {
@@ -90,8 +93,21 @@ public:
         return (events_ & EVENT_IN) != 0;
     }
 
+    void Tie(std::weak_ptr<void> const& _owner) noexcept
+    {
+        this->m_owner = _owner;
+        this->m_tied = true;
+    }
+
     void HandleEvent(int events)
     {
+        // 一个事件可以依次触发多个回调，连接要存活到分派结束。
+        auto const owner{this->m_owner.lock()};
+        if (this->m_tied && !owner)
+        {
+            return;
+        }
+
         if (events & (EVENT_PRI | EVENT_IN))
         {
             read_callback_();
@@ -115,6 +131,10 @@ public:
     }
 
 private:
+    friend class EpollTaskScheduler;
+    std::uint64_t m_registrationId{0};
+    std::weak_ptr<void> m_owner;
+    bool m_tied{false};
     EventCallback read_callback_ = [] {};
     EventCallback write_callback_ = [] {};
     EventCallback close_callback_ = [] {};

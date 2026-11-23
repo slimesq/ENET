@@ -1,19 +1,22 @@
 #include "TaskScheduler.h"
+#include <cstdint>
+#include <mutex>
+#include <unordered_map>
 
 class EpollTaskScheduler : public TaskScheduler
 {
 public:
     EpollTaskScheduler(int id = 0);
     virtual ~EpollTaskScheduler();
-    void UpdateChannel(ChannelPtr channel);
-    void RmoveChannel(ChannelPtr& channel);
-    bool HandleEvent();
-
-protected:
-    void Update(int operation, ChannelPtr& Channel);
+    void UpdateChannel(ChannelPtr _channel) override;
+    void RmoveChannel(ChannelPtr& _channel) override;
+    bool HandleEvent() override;
 
 private:
+    bool Update(int _operation, Channel const& _channel, std::uint64_t _registrationId) const;
+
     int epollfd_ = -1;
     std::mutex mutex_;
-    std::unordered_map<int, ChannelPtr> channels_;
+    std::uint64_t m_lastRegistrationId{0};
+    std::unordered_map<std::uint64_t, ChannelPtr> channels_;
 };

@@ -5,6 +5,8 @@
 #include "Channel.h"
 #include "TcpSocket.h"
 #include "TaskScheduler.h"
+#include <atomic>
+#include <mutex>
 
 class TcpConnection : public std::enable_shared_from_this<TcpConnection>
 {
@@ -49,7 +51,7 @@ protected:
 
 protected:
     friend class TcpServer;
-    bool is_closed_;
+    std::atomic_bool is_closed_{false};
     TaskScheduler* task_schduler_;
     void SetDisConnectCallback(DisConnectCallback const& cb)
     {
@@ -59,8 +61,10 @@ protected:
     std::unique_ptr<BufferWriter> write_buffer_;
 
 private:
+    void StartEvents();
     void Close();
     std::mutex mutex_;
+    bool m_eventsStarted{false};
     std::shared_ptr<Channel> channel_ = nullptr;
     DisConnectCallback disconnectCb_;
     CloseCallback closeCb_;

@@ -8,8 +8,7 @@ std::shared_ptr<RtmpServer> RtmpServer::Create(EventLoop* eventloop)
     return server;
 }
 
-RtmpServer::RtmpServer(EventLoop* eventloop)
-    : TcpServer(eventloop), loop_(eventloop), event_callbacks_(10)
+RtmpServer::RtmpServer(EventLoop* eventloop) : TcpServer{eventloop}, loop_{eventloop}
 {
     //定时更新session
     loop_->AddTimer(
@@ -50,12 +49,6 @@ void RtmpServer::AddSesion(std::string stream_path)
     }
 }
 
-void RtmpServer::RemoveSession(std::string stream_path)
-{
-    std::lock_guard<std::mutex> lock(mutex_);
-    rtmp_sessions_.erase(stream_path);
-}
-
 RtmpSession::Ptr RtmpServer::GetSession(std::string stream_path)
 {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -74,12 +67,6 @@ bool RtmpServer::HasPublisher(std::string stream_path)
         return false;
     }
     return (session->GetPublisher() != nullptr);
-}
-
-bool RtmpServer::HasSession(std::string stream_path)
-{
-    std::lock_guard<std::mutex> lock(mutex_);
-    return (rtmp_sessions_.find(stream_path) != rtmp_sessions_.end());
 }
 
 void RtmpServer::NotifyEvent(std::string type, std::string stream_path)

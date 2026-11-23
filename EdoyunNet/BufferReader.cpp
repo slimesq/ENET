@@ -39,8 +39,7 @@ uint32_t BufferReader::ReadAll(std::string& data)
     if (size > 0)
     {
         data.assign(Peek(), size);
-        writer_index_ = 0;
-        reader_index_ = 0;
+        this->RetrieveAll();
     }
     return size;
 }

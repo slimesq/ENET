@@ -59,6 +59,7 @@
 | `read_buffer_` | `unique_ptr<BufferReader>`，持有接收字节的 vector |
 | `write_buffer_` | `unique_ptr<BufferWriter>`，持有待发送的队列项 |
 | `task_schduler_` | 借用的调度器指针，负责该连接的事件注册 |
+| `is_closed_` | 原子关闭标志，供收发和查询路径读取 |
 | `mutex_` | 用于当前代码中的部分读写、排队和关闭操作 |
 
 内核 socket 缓冲区与这两个 C++ 缓冲对象是不同的存储区域：
@@ -189,7 +190,7 @@ reader 和 writer 先保持不变，再把新数据接到 writer 位置
 | `Send(char const*, size)` | 分配自己的存储，复制 `size` 字节 | 入队成功并复制后，原数据可以离开作用域 |
 | `Send(shared_ptr<char>, size)` | 队列共同持有原来的存储，不复制内容 | 存储能继续存活，但调用者仍应避免改写尚未发送的数据 |
 
-原始指针版本实际分配 `size + 512` 字节，并用数组 deleter 管理；只复制、发送 `size` 字节，额外 512 字节不会成为消息内容。
+原始指针版本分配并复制 `size` 字节，由带 `std::default_delete<char[]>` 的 `shared_ptr` 管理这块数组。
 
 共享版本省去这一次应用层数据复制，但不冻结内容，也不检查传入长度是否匹配实际存储大小。队列出队时释放自己持有的引用，底层存储是否随即释放，还取决于是否有其他所有者。
 
@@ -237,12 +238,12 @@ this->Send((char const*)&reply_body, reply_body.len);
 | --- | --- |
 | `data` | 持有待发送数据的 `shared_ptr<char>` |
 | `size` | 这份数据的总长度 |
-| `writeIndex` | 已被底层 socket 接受的前缀长度 |
+| `writeIndex` | 下一次发送的起始偏移，入队时取 `Append(..., index)` 的 `index` |
 
 默认从 `writeIndex=0` 开始。实际发送参数是：
 
 ```cpp
-ret = ::send(sockfd, pkt.data.get() + pkt.writeIndex, pkt.size - pkt.writeIndex, 0);
+::send(sockfd, pkt.data.get() + pkt.writeIndex, pkt.size - pkt.writeIndex, 0);
 ```
 
 - 返回正数时，`writeIndex` 增加该数值。
@@ -254,19 +255,19 @@ ret = ::send(sockfd, pkt.data.get() + pkt.writeIndex, pkt.size - pkt.writeIndex,
 
 ### 5.2 HandleWrite 怎样决定关注写事件
 
-[TcpConnection::HandleWrite()](../EdoyunNet/TcpConnection.cpp) 的正常路径是：
+[TcpConnection::HandleWrite()](../EdoyunNet/TcpConnection.cpp) 的处理步骤如下。
 
 ```text
-检查连接是否已关闭
-  → try_lock 成功
+先尝试取得连接的临时强引用
+  → 用 unique_lock 尝试获取连接锁
+  → 加锁成功且连接未关闭
   → BufferWriter::Send(fd)
-  → 若返回负数，调用 Close
-  → 否则检查 IsEmpty()
-      ├─ 非空且尚未关注写事件：EnableWriting → UpdateChannel
-      └─ 空且原来关注写事件：DisableWriting → UpdateChannel
+  → 若返回负数，调用 Close 后退出
+  → 若队列状态需要改变写关注：EnableWriting 或 DisableWriting
+  → 已经启动事件处理时，由 UpdateChannel 提交新掩码
 ```
 
-这里改变的是写关注位，读关注位仍保留。数据未排空时，后续写就绪回调再调用 `HandleWrite()`；队列空后取消写关注，避免在 LT 下持续收到无用的可写通知。
+这里仅更改写关注位，已开启的读关注仍保留。数据未排空时，后续写就绪回调再调用 `HandleWrite()`。队列空后取消写关注，避免在 LT 下持续收到无用的可写通知。构造阶段若已尝试写出，关注位可以先记录在 Channel 中，等 `StartEvents()` 一起注册。
 
 ### 5.3 用 8 字节应答手推先写出 3 字节
 
@@ -289,7 +290,9 @@ ret = ::send(sockfd, pkt.data.get() + pkt.writeIndex, pkt.size - pkt.writeIndex,
 
 因此，上表最后一行虽然返回 0，底层本次实际接受了 5 字节；而前一行返回 0 时队列仍有 5 字节。`HandleWrite()` 必须结合 `IsEmpty()` 判断后续是否还需写关注。
 
-若底层错误通过负返回值传回，当前 `HandleWrite()` 会调用 `Close()`。另需区分 `SIGPIPE`：当前 `send(..., 0)` 没有设置 `MSG_NOSIGNAL`；若进程没有另行处理该信号，某些发送失败可能使进程终止，并非都能走到 `Close` 分支，见 [send(2)](https://man7.org/linux/man-pages/man2/send.2.html)。本阶段不增加信号实验。
+若底层错误通过负返回值传回，`HandleWrite()` 会调用 `Close()`。变量 `connection` 由 `weak_from_this().lock()` 取得，在断开回调移除服务器的持有后仍保留已由 `shared_ptr` 管理的连接。返回时 `unique_lock` 先析构并释放连接锁，再释放这份临时强引用。
+
+另需区分 `SIGPIPE`。当前 `send(..., 0)` 未设置 `MSG_NOSIGNAL`。若进程未另行处理该信号，某些发送失败可能直接使进程终止，见 [send(2)](https://man7.org/linux/man-pages/man2/send.2.html)。本阶段不增加信号实验。
 
 ## 6. 谁来继续写，谁来限制生产
 
@@ -297,7 +300,7 @@ ret = ::send(sockfd, pkt.data.get() + pkt.writeIndex, pkt.size - pkt.writeIndex,
 
 当前两个 `TcpConnection::Send()` 都在入队后释放锁，并直接调用 `HandleWrite()`。执行线程就是此次业务调用的线程，不会自动投递到连接所属调度器。
 
-`HandleWrite()` 调用 `mutex_.try_lock()` 未能取得锁时，会立即返回；这条分支不会发送数据、开启写关注或安排重试任务：
+`HandleWrite()` 用 `std::unique_lock` 和 `std::try_to_lock` 尝试取得连接锁。若未取得锁，当前调用直接返回。之后能否推进队列取决于已有的写关注和其他调用。
 
 - 已有写关注时，后续 LT 可写通知仍可能推进。
 - 另一个写操作正持锁时，它也可能已经负责推进队列。
@@ -309,7 +312,7 @@ ret = ::send(sockfd, pkt.data.get() + pkt.writeIndex, pkt.size - pkt.writeIndex,
 
 `BufferWriter` 的默认上限是 10000，但 `TcpConnection` 显式使用 500。`Size()` 返回队列项数量，`IsFull()` 按这个数量判断是否达到上限。
 
-500 项可以分别承载很小或很大的数据，所以它不是待发字节数的上限。若每项业务数据分别是 1 KiB 或 1 MiB，同样的项数限制就可能对应相差 1024 倍的数据量；实际内存还涉及分配冗余和共享存储。
+每个队列项的数据长度可以不同。若每项分别承载 1 KiB 或 1 MiB，相同的项数就对应相差 1024 倍的数据量。队列占用的实际内存还取决于存储是否共享。
 
 `TcpConnection` 还通过 `SocketUtil` 请求设置 `SO_SNDBUF=100*1024`，那是内核 socket 发送缓冲的设置，与用户态 500 个队列项是两层限制，实际内核取值由系统决定。
 
@@ -351,7 +354,8 @@ ret = ::send(sockfd, pkt.data.get() + pkt.writeIndex, pkt.size - pkt.writeIndex,
 3. 局部 `reply_body` 离开作用域后，为什么复制版发送仍能保留未发出的 5 字节？
 4. 共享指针版入队后，原存储能存活，是否意味着调用者可以任意改写它？
 5. 底层先返回 3、再返回 5 时，`writeIndex` 怎样变化？为什么最后一次 `BufferWriter::Send()` 返回 0，也可能已经排空本地队列？
-6. 队列达到 500 项、或 `try_lock()` 失败时，当前接口给了调用者哪些保证，哪些没有保证？
+6. 队列达到 500 项、或 `HandleWrite()` 尝试加锁失败时，调用者能否得知数据是否入队以及何时再次尝试发送？
+7. 写错误进入 `Close()` 后，哪个临时引用让连接存活到自动解锁结束？
 
 完成标准：
 

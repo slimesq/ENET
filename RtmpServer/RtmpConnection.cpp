@@ -230,9 +230,7 @@ bool RtmpConnection::HandleAudio(RtmpMessage& rtmp_msg)
 {
     uint8_t type = RTMP_AUDIO;
     uint8_t* playload = (uint8_t*)rtmp_msg.playload.get();
-    uint32_t lenght = rtmp_msg.lenght;
     uint8_t sound_format = (playload[0] >> 4) & 0x0f;  //音频格式
-    uint8_t code_id = playload[0] & 0x0f;              //编码id
 
     auto server = rtmp_server_.lock();
     if (!server)
@@ -267,8 +265,6 @@ bool RtmpConnection::HandleVideo(RtmpMessage& rtmp_msg)
 {
     uint8_t type = RTMP_VIDEO;
     uint8_t* playload = (uint8_t*)rtmp_msg.playload.get();
-    uint32_t lenght = rtmp_msg.lenght;
-
     uint8_t frame_type = (playload[0] >> 4) & 0x0f;  //获取帧类型
     uint8_t code_id = playload[0] & 0x0f;            //视频编码ID
 

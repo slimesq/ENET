@@ -147,8 +147,8 @@ struct LoginResult : public packet_head
         return std::string(ctrSvrIp.data());
     }
     ResultCode resultCode;
-    uint16_t port;
-    std::array<char, 16> ctrSvrIp;
+    uint16_t port{0};
+    std::array<char, 16> ctrSvrIp{};
 };
 
 struct UserDestory : public packet_head

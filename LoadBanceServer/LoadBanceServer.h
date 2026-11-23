@@ -2,6 +2,9 @@
 #define LOADBANCESERVER_H_
 #include "../EdoyunNet/TcpServer.h"
 #include "loaddefine.h"
+#include <map>
+#include <mutex>
+#include <optional>
 
 class LoadBanceServer : public TcpServer, public std::enable_shared_from_this<LoadBanceServer>
 {
@@ -13,12 +16,13 @@ private:
     friend class LoadBanceConnection;
     LoadBanceServer(EventLoop* eventloop);
     virtual TcpConnection::Ptr OnConnect(int socket);
-    void UpdateMonitor(int const fd, Monitor_body* info);
-    Monitor_body* GetMonitorInfo();
+    void UpdateMonitor(int _fd, Monitor_body const& _info);
+    void RemoveMonitor(int _fd);
+    std::optional<Monitor_body> GetMonitorInfo();
 
 private:
     EventLoop* loop_;
     std::mutex mutex_;
-    std::map<int, Monitor_body*> monitorInfos_;
+    std::map<int, Monitor_body> monitorInfos_;
 };
 #endif

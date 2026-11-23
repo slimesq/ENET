@@ -4,7 +4,6 @@
 
 int main()
 {
-    int count = std::thread::hardware_concurrency();
     EventLoop loop(2);
     auto rtmp_server = RtmpServer::Create(&loop);
     rtmp_server->SetChunkSize(60000);
@@ -16,10 +15,8 @@ int main()
         printf("rtmp server failed\n");
     }
     printf("rtmp server success\n");
-    //getchar();
     while (1)
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
-    return 0;
 }

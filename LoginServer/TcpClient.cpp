@@ -4,7 +4,7 @@
 #include <arpa/inet.h>
 #include <unistd.h>
 
-TcpClient::TcpClient() : sockfd_(-1), file_(nullptr), isConnect_(false)
+TcpClient::TcpClient() : file_{nullptr}, sockfd_{-1}
 {
 }
 
@@ -42,13 +42,11 @@ bool TcpClient::Connect(std::string ip, uint16_t port)
         printf("connect error\n");
         return false;
     }
-    isConnect_ = true;
     return true;
 }
 
 void TcpClient::Close()
 {
-    isConnect_ = false;
     fclose(file_);
     if (sockfd_)
     {
@@ -70,12 +68,11 @@ void TcpClient::get_mem_usage()
 {
     //获取内存再去发送
     size_t bytes_used;
-    size_t read;
     char* line = NULL;
     int index = 0;
     int avimem = 0;
 
-    while (read = getline(&line, &bytes_used, file_) != -1)
+    while (getline(&line, &bytes_used, this->file_) != -1)
     {
         if (++index <= 2)
         {

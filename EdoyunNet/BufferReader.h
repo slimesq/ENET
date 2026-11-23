@@ -41,11 +41,7 @@ public:
     {
         if (len < ReadableBytes())
         {
-            reader_index_ += len;
-            if (reader_index_ == writer_index_)
-            {
-                RetrieveAll();
-            }
+            this->reader_index_ += len;
         }
         else
         {
@@ -72,11 +68,6 @@ private:
     }
 
     char* BeginWrite()
-    {
-        return Begin() + writer_index_;
-    }
-
-    char const* BeginWrite() const
     {
         return Begin() + writer_index_;
     }

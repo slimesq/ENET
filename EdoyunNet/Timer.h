@@ -5,6 +5,7 @@
 #include <functional>
 #include <chrono>
 #include <memory>
+#include <mutex>
 
 typedef std::function<bool(void)> TimerEvent;
 typedef uint32_t TimerId;
@@ -12,7 +13,7 @@ typedef uint32_t TimerId;
 class Timer
 {
 public:
-    Timer(TimerEvent const& event, uint32_t mesc) : evenrt_callbak_(event), interval_(mesc)
+    Timer(TimerEvent const& event, uint32_t mesc) : interval_{mesc}, evenrt_callbak_{event}
     {
     }
     ~Timer()
@@ -29,16 +30,16 @@ private:
         next_timeout_ = time_point + interval_;
     }
 
-    int64_t getNextTimeOut()
+    int64_t getNextTimeOut() const noexcept
     {
-        return next_timeout_;
+        return this->next_timeout_;
     }
 
 private:
     friend class TimerQueue;
-    uint32_t interval_ = 0;
+    uint32_t interval_;
     uint64_t next_timeout_ = 0;
-    TimerEvent evenrt_callbak_ = [] { return false; };
+    TimerEvent evenrt_callbak_;
 };
 
 class TimerQueue
@@ -52,14 +53,15 @@ public:
     }
 
 public:
-    TimerId AddTimer(TimerEvent const& event, uint32_t mesc);
-    void RemoveTimer(TimerId timerId);
+    TimerId AddTimer(TimerEvent const& _event, uint32_t _mesc);
+    void RemoveTimer(TimerId _timerId);
     void HandleTimerEvent();
 
 protected:
     int64_t GetTimeNow();
 
 private:
+    std::mutex m_mutex;
     uint32_t last_timer_id_ = 0;
     std::unordered_map<TimerId, std::shared_ptr<Timer>> timers_;
     std::map<std::pair<int64_t, TimerId>, std::shared_ptr<Timer>> events_;

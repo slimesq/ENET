@@ -13,46 +13,50 @@ EpollTaskScheduler::~EpollTaskScheduler()
 {
 }
 
-void EpollTaskScheduler::UpdateChannel(ChannelPtr channel)
+void EpollTaskScheduler::UpdateChannel(ChannelPtr _channel)
 {
-    std::lock_guard<std::mutex> lock(mutex_);
-    int fd = channel->GetSocket();
-    if (channels_.find(fd) != channels_.end())
+    if (_channel->IsNoneEvent())
     {
-        if (channel->IsNoneEvent())
-        {
-            Update(EPOLL_CTL_DEL, channel);
-            channels_.erase(fd);
-        }
-        else
-        {
-            Update(EPOLL_CTL_MOD, channel);
-        }
+        this->RmoveChannel(_channel);
+        return;
+    }
+
+    const std::lock_guard<std::mutex> lock{this->mutex_};
+    auto const registered{this->channels_.find(_channel->m_registrationId)};
+    if (registered != this->channels_.end() && registered->second == _channel)
+    {
+        this->Update(EPOLL_CTL_MOD, *_channel, registered->first);
+        return;
+    }
+
+    // 每次注册使用独立的标识，已返回的旧事件不会匹配复用的 fd。
+    auto const registrationId{++this->m_lastRegistrationId};
+    auto const added{this->channels_.emplace(registrationId, _channel).first};
+    if (this->Update(EPOLL_CTL_ADD, *_channel, registrationId))
+    {
+        _channel->m_registrationId = registrationId;
     }
     else
     {
-        if (!channel->IsNoneEvent())
-        {
-            channels_.emplace(fd, channel);
-            Update(EPOLL_CTL_ADD, channel);
-        }
+        this->channels_.erase(added);
     }
 }
 
-void EpollTaskScheduler::RmoveChannel(ChannelPtr& channel)
+void EpollTaskScheduler::RmoveChannel(ChannelPtr& _channel)
 {
-    std::lock_guard<std::mutex> lock(mutex_);
-    int fd = channel->GetSocket();
-    if (channels_.find(fd) != channels_.end())
+    const std::lock_guard<std::mutex> lock{this->mutex_};
+    auto const registered{this->channels_.find(_channel->m_registrationId)};
+    if (registered != this->channels_.end() && registered->second == _channel)
     {
-        Update(EPOLL_CTL_DEL, channel);
-        channels_.erase(fd);
+        this->Update(EPOLL_CTL_DEL, *_channel, registered->first);
+        this->channels_.erase(registered);
+        _channel->m_registrationId = 0;
     }
 }
 
 bool EpollTaskScheduler::HandleEvent()
 {
-    struct epoll_event events[512] = {0};
+    epoll_event events[512]{};
     int num_events = -1;
 
     num_events = epoll_wait(epollfd_, events, 512, 0);
@@ -65,25 +69,32 @@ bool EpollTaskScheduler::HandleEvent()
     }
     for (int n = 0; n < num_events; n++)
     {
-        if (events[n].data.ptr)
+        auto const registrationId{events[n].data.u64};
+        ChannelPtr channel;
         {
-            ((Channel*)events[n].data.ptr)->HandleEvent(events[n].events);
+            const std::lock_guard<std::mutex> lock{this->mutex_};
+            auto const registered{this->channels_.find(registrationId)};
+            if (registered == this->channels_.end())
+            {
+                continue;
+            }
+            channel = registered->second;
         }
+        channel->HandleEvent(events[n].events);
     }
     return true;
 }
 
-void EpollTaskScheduler::Update(int operation, ChannelPtr& Channel)
+bool EpollTaskScheduler::Update(int _operation, Channel const& _channel,
+                                std::uint64_t _registrationId) const
 {
-    struct epoll_event event = {0};
-    if (operation != EPOLL_CTL_DEL)
-    {
-        event.data.ptr = Channel.get();
-        event.events = Channel->GetEvents();
-    }
-
-    if (::epoll_ctl(epollfd_, operation, Channel->GetSocket(), &event) < 0)
+    epoll_event event{};
+    event.data.u64 = _registrationId;
+    event.events = _channel.GetEvents();
+    if (::epoll_ctl(this->epollfd_, _operation, _channel.GetSocket(), &event) < 0)
     {
         std::cout << "修改epoll事件失败";
+        return false;
     }
+    return true;
 }

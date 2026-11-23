@@ -8,13 +8,6 @@ TcpConnection::TcpConnection(TaskScheduler* task_schduler, int sockfd)
       write_buffer_(new BufferWriter(500)),
       channel_(new Channel(sockfd))
 {
-    is_closed_ = false;
-    auto task = [this]() {
-        char buffer[] = "this is server.\n";
-        this->Send(buffer, sizeof(buffer));
-        return true;
-    };
-    //task_schduler_->AddTimer(task, 1000);
     channel_->SetReadCallback([this]() { this->HandleRead(); });
     channel_->SetWriteCallback([this]() { this->HandleWrite(); });
     channel_->SetCloseCallback([this]() { this->HandleClose(); });
@@ -24,9 +17,19 @@ TcpConnection::TcpConnection(TaskScheduler* task_schduler, int sockfd)
     SocketUtil::SetNonBlock(sockfd);
     SocketUtil::SetSendBufSize(sockfd, 100 * 1024);
     SocketUtil::SetKeepAlive(sockfd);
+}
 
-    channel_->EnableReading();
-    task_schduler_->UpdateChannel(channel_);
+void TcpConnection::StartEvents()
+{
+    const std::lock_guard<std::mutex> lock{this->mutex_};
+    if (this->is_closed_)
+    {
+        return;
+    }
+    this->channel_->Tie(this->weak_from_this());
+    this->channel_->EnableReading();
+    this->m_eventsStarted = true;
+    this->task_schduler_->UpdateChannel(this->channel_);
 }
 
 TcpConnection::~TcpConnection()
@@ -40,29 +43,34 @@ TcpConnection::~TcpConnection()
 
 void TcpConnection::Send(std::shared_ptr<char> data, uint32_t size)
 {
-    if (!is_closed_)
     {
-        mutex_.lock();
-        write_buffer_->Append(data, size);
-        mutex_.unlock();
-        this->HandleWrite();
+        const std::lock_guard<std::mutex> lock{this->mutex_};
+        if (this->is_closed_)
+        {
+            return;
+        }
+        this->write_buffer_->Append(data, size);
     }
+    this->HandleWrite();
 }
 
 void TcpConnection::Send(char const* data, uint32_t size)
 {
-    if (!is_closed_)
     {
-        mutex_.lock();
-        write_buffer_->Append(data, size);
-        mutex_.unlock();
-        this->HandleWrite();
+        const std::lock_guard<std::mutex> lock{this->mutex_};
+        if (this->is_closed_)
+        {
+            return;
+        }
+        this->write_buffer_->Append(data, size);
     }
+    this->HandleWrite();
 }
 
 void TcpConnection::DisConnect()
 {
-    std::lock_guard<std::mutex> lock(mutex_);
+    auto const connection{this->weak_from_this().lock()};
+    const std::lock_guard<std::mutex> lock{this->mutex_};
     this->Close();
 }
 
@@ -94,43 +102,37 @@ void TcpConnection::HandleRead()
 
 void TcpConnection::HandleWrite()
 {
-    if (is_closed_)
+    // 断开回调可能移除服务器持有的连接，先保留连接再加锁。
+    auto const connection{this->weak_from_this().lock()};
+    const std::unique_lock<std::mutex> lock{this->mutex_, std::try_to_lock};
+    if (!lock.owns_lock() || this->is_closed_)
     {
         return;
     }
-    //获取锁
-    if (!mutex_.try_lock())
+    int const ret{this->write_buffer_->Send(this->channel_->GetSocket())};
+    if (ret < 0)
     {
+        this->Close();
         return;
     }
-    int ret = 0;
-    bool empty = false;
-    do
-    {
-        ret = write_buffer_->Send(channel_->GetSocket());
-        if (ret < 0)
-        {
-            this->Close();
-            mutex_.unlock();
-            return;
-        }
-        empty = write_buffer_->IsEmpty();
-    } while (0);
 
-    if (empty)
+    const bool needsWriting{!this->write_buffer_->IsEmpty()};
+    if (needsWriting == this->channel_->IsWriting())
     {
-        if (channel_->IsWriting())
-        {
-            channel_->DisableWriting();
-            task_schduler_->UpdateChannel(channel_);
-        }
+        return;
     }
-    else if (!channel_->IsWriting())
+    if (needsWriting)
     {
-        channel_->EnableWriting();
-        task_schduler_->UpdateChannel(channel_);
+        this->channel_->EnableWriting();
     }
-    mutex_.unlock();
+    else
+    {
+        this->channel_->DisableWriting();
+    }
+    if (this->m_eventsStarted)
+    {
+        this->task_schduler_->UpdateChannel(this->channel_);
+    }
 }
 
 void TcpConnection::HandleClose()

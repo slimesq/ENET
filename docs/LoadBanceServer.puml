@@ -1,0 +1,113 @@
+@startuml LoadBanceServer
+title LoadBanceServer UML 类图
+skinparam defaultFontName "Noto Sans CJK SC"
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam ArrowColor #475569
+skinparam packageStyle rectangle
+skinparam packageBorderColor #94A3B8
+skinparam classBackgroundColor #F8FAFC
+skinparam classBorderColor #64748B
+hide empty members
+
+package "构建与入口" #F1F5F9 {
+    class "CMakeLists.txt\n<size:11>目标 LoadBanceSvr · 链接 EdoyunNet</size>" as Build <<artifact>>
+    class "main.cpp\n<size:11>main() · EventLoop(1) · 监听 8523</size>" as Entry <<artifact>>
+    Build -[hidden]right- Entry
+}
+
+package "负载接入与查询" #EDF5FF {
+    class "LoadBanceServer\n<size:11>LoadBanceServer.h / LoadBanceServer.cpp</size>" as LoadServer {
+        - mutex_: std::mutex
+        - monitorInfos_: std::map<int, Monitor_body>
+        {static} + Create(eventloop): shared_ptr<LoadBanceServer>
+        - OnConnect(socket): TcpConnection::Ptr
+        - UpdateMonitor(fd, info: Monitor_body const&): void
+        - RemoveMonitor(fd): void
+        - GetMonitorInfo(): std::optional<Monitor_body>
+    }
+
+    class "LoadBanceConnection\n<size:11>LoadBanceConnection.h / LoadBanceConnection.cpp</size>" as LoadConnection {
+        # OnRead(buffer: BufferReader&): bool
+        # HandleMessage(buffer: BufferReader&): void
+        # HnadleLogin(buffer: BufferReader&): void
+        # HandleMinoterInfo(buffer: BufferReader&): void
+        # IsTimeout(timestamp): bool
+    }
+
+    class "std::enable_shared_from_this" as SharedBase<LoadBanceServer> <<标准库>>
+}
+
+package "本目录的线协议与排序" #FFF8EA {
+    class "Login_Info\n<size:11>loaddefine.h · cmd = Login</size>" as LoginInfo <<结构体>> {
+        + timestamp: uint64_t
+    }
+
+    class "LoginReply\n<size:11>loaddefine.h · cmd = Login 或 ERROR</size>" as LoginReply <<结构体>> {
+        + port: uint16_t
+        + ip: std::array<char, 16>
+    }
+
+    class "CmpByValue\n<size:11>loaddefine.h</size>" as Compare <<结构体>> {
+        + operator()(l: MinotorPair const&, r: MinotorPair const&): bool
+    }
+    LoginInfo -[hidden]right- LoginReply
+}
+
+package "外部报文 · LoginServer" #F1F5F9 {
+    class "packet_head" as PacketHead <<结构体>> {
+        + len: uint16_t
+        + cmd: uint16_t
+    }
+    class "Monitor_body" as MonitorBody <<结构体>> {
+        + mem: uint8_t
+        + ip: std::array<char, 16>
+        + port: uint16_t
+    }
+    enum Cmd {
+        Minotor = 0
+        ERROR = 1
+        Login = 2
+        Register = 3
+        Destory = 4
+    }
+}
+
+package "网络基类 · EdoyunNet" #ECF9F5 {
+    class TcpServer
+    class TcpConnection
+    class EventLoop
+    class BufferReader
+}
+
+Entry ..> LoadServer : Create / Start
+Entry ..> EventLoop : 创建
+LoadServer --|> TcpServer
+LoadServer -up-|> SharedBase
+LoadConnection --|> TcpConnection
+LoadServer --> EventLoop : loop_
+LoadServer ..> LoadConnection : OnConnect() 创建
+LoadConnection -left-> LoadServer : loadbance_server_\nweak_ptr · 上报和析构清理
+LoadConnection ..> BufferReader : 接收缓冲
+LoadConnection ..> Cmd : 按 cmd 分派
+LoadConnection ..> LoginInfo : 读取查询
+LoadConnection ..> LoginReply : 发送应答
+LoadConnection ..> MonitorBody : 从缓冲区取得上报
+LoadServer *-- "0..*" MonitorBody : monitorInfos_\n按 fd 保存记录值
+LoadServer ..> Compare : GetMonitorInfo() 选最小 mem
+Compare ..> MonitorBody : 比较 mem
+LoginInfo --|> PacketHead
+LoginReply --|> PacketHead
+MonitorBody --|> PacketHead
+
+legend bottom left
+  **读图**  空心三角＝继承　实心菱形＝按值持有　实线箭头＝引用　虚线箭头＝创建或使用。外部报文来自 LoginServer/define.h，网络基类来自 EdoyunNet。
+  **接入**  基类接收连接后调用 OnConnect()，LoadBanceServer 选调度器并创建 LoadBanceConnection。TcpServer 设置断开回调并登记连接，再通过 StartEvents() 注册读事件。
+  **分帧**  OnRead() 检查 packet_head 和 len，缓冲不足则等待下一次接收。整帧按 cmd 处理后从缓冲中消费。
+  **资源上报**  Minotor → HandleMinoterInfo() → UpdateMonitor()。从接收缓冲区复制记录，按连接 fd 更新资源表。
+  **入口查询**  Login → HnadleLogin()。时间戳检查通过后，在锁内选出 mem 最小的记录并复制地址。资源表为空时返回 LoginReply，cmd 为 ERROR。
+  **资源管理**  UpdateMonitor() 与 GetMonitorInfo() 共用资源表锁。连接析构时先移除对应的记录，再由基类关闭 fd。
+  **协议与别名**  Login_Info 和 LoginReply 使用 1 字节对齐。MinotorPair＝std::pair<int const, Monitor_body>，CmpByValue 比较 mem。
+  本图覆盖 LoadBanceServer 的 7 个文件，列出本目录类型和主要调用。
+endlegend
+@enduml

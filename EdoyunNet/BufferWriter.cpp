@@ -18,8 +18,8 @@ bool BufferWriter::Append(std::shared_ptr<char> data, uint32_t size, uint32_t in
     {
         return false;
     }
-    Packet pkt = {data, size, index};
-    buffer_.emplace(std::move(pkt));
+    Packet pkt{std::move(data), size, index};
+    this->buffer_.emplace(std::move(pkt));
     return true;
 }
 
@@ -35,7 +35,7 @@ bool BufferWriter::Append(char const* data, uint32_t size, uint32_t index)
     }
 
     Packet pkt;
-    pkt.data.reset(new char[size + 512], std::default_delete<char[]>());
+    pkt.data.reset(new char[size], std::default_delete<char[]>{});
     memcpy(pkt.data.get(), data, size);
     pkt.size = size;
     pkt.writeIndex = index;
@@ -45,35 +45,24 @@ bool BufferWriter::Append(char const* data, uint32_t size, uint32_t index)
 
 int BufferWriter::Send(int sockfd)
 {
-    int ret = 0;
-    int count = 1;
-    do
+    while (!this->buffer_.empty())
     {
-        if (buffer_.empty())
+        Packet& pkt{this->buffer_.front()};
+        int const ret{static_cast<int>(
+            ::send(sockfd, pkt.data.get() + pkt.writeIndex, pkt.size - pkt.writeIndex, 0))};
+        if (ret <= 0)
         {
-            return 0;
+            return ret < 0 && (errno == EINTR || errno == EAGAIN) ? 0 : ret;
         }
-        count -= 1;
-        Packet& pkt = buffer_.front();
-        ret = ::send(sockfd, pkt.data.get() + pkt.writeIndex, pkt.size - pkt.writeIndex, 0);
-        if (ret > 0)
+
+        pkt.writeIndex += ret;
+        if (pkt.writeIndex != pkt.size)
         {
-            pkt.writeIndex += ret;
-            if (pkt.size == pkt.writeIndex)
-            {
-                count += 1;
-                buffer_.pop();
-            }
+            return ret;
         }
-        else if (ret < 0)
-        {
-            if (errno == EINTR || errno == EAGAIN)
-            {
-                ret = 0;
-            }
-        }
-    } while (count > 0);
-    return ret;
+        this->buffer_.pop();
+    }
+    return 0;
 }
 
 void WriteUint32BE(char* p, uint32_t value)

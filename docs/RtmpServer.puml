@@ -1,0 +1,316 @@
+@startuml RtmpServer
+title RtmpServer UML 类图
+skinparam defaultFontName "Noto Sans CJK SC"
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam ArrowColor #475569
+skinparam packageStyle rectangle
+skinparam packageBorderColor #94A3B8
+skinparam classBackgroundColor #F8FAFC
+skinparam classBorderColor #64748B
+hide empty members
+
+package "构建与入口" #F1F5F9 {
+    class "CMakeLists.txt\n<size:11>RtmpSvr 可执行文件 · 链接 EdoyunNet</size>\n<size:11>aux_source_directory 收集本目录 7 个 .cpp</size>" as Build <<artifact>>
+    class "main.cpp\n<size:11>main() · EventLoop(2) · RtmpServer::Create</size>\n<size:11>SetChunkSize(60000) · SetEventCallback · Start</size>" as Main <<artifact>>
+    Build -[hidden]right- Main
+}
+
+package "RTMP 服务与媒体会话" #EDF5FF {
+    class "Rtmp\n<size:11>rtmp.h</size>" as Rtmp {
+        + ip_, app_, stream_name_, stream_path_: string
+        + port_: uint16_t = 1935
+        + peer_bandwidth_, acknowledgement_size_: uint32_t
+        + max_chunk_size_: uint32_t = 128
+        + SetChunkSize(size), SetPeerBandwidth(size): void
+        + GetChunkSize(), GetAcknowledgementSize(), GetPeerBandwidth(): uint32_t
+        + GetStreamPath(), GetApp(), GetStreamName(): string
+        + ParseRtmpUrl(url): int
+    }
+
+    class "RtmpServer\n<size:11>RtmpServer.h / RtmpServer.cpp</size>" as RtmpServer {
+        - loop_: EventLoop*
+        - mutex_: mutex
+        - event_callbacks_: vector<EventCallback>
+        {static} + Create(eventloop): shared_ptr<RtmpServer>
+        + SetEventCallback(cb): void
+        - OnConnect(socket): TcpConnection::Ptr
+        - AddSesion(stream_path): void
+        - GetSession(stream_path): RtmpSession::Ptr
+        - HasPublisher(stream_path): bool
+        - NotifyEvent(type, stream_path): void
+    }
+
+    class "RtmpSession\n<size:11>RtmpSession.h / RtmpSession.cpp</size>" as RtmpSession {
+        - mutex_: mutex
+        - avc_sequence_header_, aac_sequence_header_: shared_ptr<char>
+        - avc_sequence_header_size_, aac_sequence_header_size_: uint32_t
+        + AddSink(sink), RemoveSink(sink): void
+        + SetAvcSequenceHeader(data, size): void
+        + SetAacSequenceHeader(data, size): void
+        + GetClients(): int
+        + GetPublisher(): shared_ptr<RtmpConnection>
+        + SendMetaData(metaData): void
+        + SendMediaData(type, timestamp, data, size): void
+    }
+
+    abstract class "RtmpSink\n<size:11>RtmpSink.h</size>" as RtmpSink {
+        + virtual SendMetaData(metaData): bool
+        {abstract} + SendMediaData(type, timestamp, playload, size): bool
+        + virtual IsPlayer(), IsPublisher(): bool
+        + virtual IsPlaying(), IsPublishing(): bool
+        {abstract} + GetId(): uint32_t
+    }
+
+    class "RtmpConnection\n<size:11>RtmpConnection.h / RtmpConnection.cpp</size>" as RtmpConnection {
+        - state_: ConnectionState
+        - is_playing_, is_publishing_, has_key_frame: bool
+        - app_, stream_name_, stream_path_: string
+        - stream_id_, max_chunk_size_: uint32_t
+        - meta_data_: AmfObjects
+        - avc_sequence_header_, aac_sequence_header_: shared_ptr<char>
+        + IsPlayer(), IsPublisher(), IsPlaying(), IsPublishing(): bool
+        + GetId(): uint32_t
+        - OnRead(buffer): bool
+        - OnClose(): void
+        - HandleChunk(buffer), HandleMessage(rtmp_msg): bool
+        - HandleInvoke(rtmp_msg), HandleNotify(rtmp_msg): bool
+        - HandleAudio(rtmp_msg), HandleVideo(rtmp_msg): bool
+        - HandleConnect(), HandleCreateStream(): bool
+        - HandlePublish(), HandlePlay(), HandleDeleteStream(): bool
+        - SetPeerBandWidth(), SendAcknowlegement(), SetChunkSize(): void
+        - SendInvokeMessage(csid, playload, size): bool
+        - SendNotifyMessage(csid, playload, size): bool
+        - SendRtmpChunks(csid, rtmp_msg): void
+        - IsKeyFrame(data, size): bool
+        - SendMetaData(metaData): bool
+        - SendMediaData(type, timestamp, playload, size): bool
+    }
+
+    enum "RtmpConnection::ConnectionState\n<size:11>RtmpConnection.h</size>" as ConnectionState {
+        HANDSHAKE
+        START_CONNECT
+        START_CREATE_STREAM
+        START_DELETE_STREAM
+        START_PLAY
+        START_PUBLISH
+    }
+}
+
+package "握手、Chunk 与消息" #ECF9F5 {
+    class "RtmpHandshake\n<size:11>RtmpHandshake.h / RtmpHandshake.cpp</size>" as RtmpHandshake {
+        - handshake_state_: State
+        + Parse(in_buffer, res_buf, res_buf_size): int
+        + IsCompleted() const: bool
+        + BuildC0C1(buf, buf_size): int
+    }
+
+    enum "RtmpHandshake::State\n<size:11>RtmpHandshake.h</size>" as HandshakeState {
+        HANDSHAKE_C0C1
+        HANDSHAKE_S0S1S2
+        HANDSHAKE_C2
+        HANDSHAKE_COMPLETE
+    }
+
+    class "RtmpChunk\n<size:11>RtmpChunk.h / RtmpChunk.cpp</size>" as RtmpChunk {
+        - state_: State
+        - chunk_stream_id_: int
+        {static} - stream_id_: int
+        - in_chunk_size_, out_chunk_size_: uint32_t = 128
+        + Parse(in_buffer, out_rtmp_msg): int
+        + CreateChunk(csid, in_msg, buf, buf_size): int
+        + SetInChunkSize(size), SetOutChunkSize(size): void
+        + Clear(): void
+        + GetStreamId() const: int
+        # ParseChunkHeader(buffer), ParseChunkBody(buffer): int
+        # CreateBasicHeader(fmt, csid, buf): int
+        # CreateMessageHeader(fmt, rtmp_msg, buf): int
+    }
+
+    enum "RtmpChunk::State\n<size:11>RtmpChunk.h</size>" as ChunkState {
+        PARSE_HEADER
+        PARSE_BODY
+    }
+
+    class "RtmpMessage\n<size:11>RtmpMessage.h</size>" as RtmpMessage <<struct>> {
+        + timestamp, lenght, stream_id, extend_timestamp: uint32_t
+        + _timestamp: uint64_t
+        + type_id, codeId, csid: uint8_t
+        + index: uint32_t
+        + playload: shared_ptr<char>
+        + Clear(): void
+        + IsCompleted() const: bool
+    }
+
+    class "RtmpMessageHeader\n<size:11>RtmpMessage.h</size>" as RtmpMessageHeader <<struct>> {
+        + timestamp[3], lenght[3]: uint8_t
+        + type_id: uint8_t
+        + stream_id[4]: uint8_t
+    }
+
+    class "RTMP 常量\n<size:11>rtmp.h</size>" as RtmpConstants <<常量组>> {
+        RTMP_VERSION = 3
+        RTMP_SET_CHUNK_SIZE / RTMP_ABORT_MESSAGE / RTMP_ACK
+        RTMP_ACK_SIZE / RTMP_BANDWIDTH_SIZE
+        RTMP_AUDIO / RTMP_VIDEO / RTMP_NOTIFY / RTMP_INVOKE
+        RTMP_CHUNK_TYPE_0 / RTMP_CHUNK_TYPE_1 / RTMP_CHUNK_TYPE_2 / RTMP_CHUNK_TYPE_3
+        RTMP_CHUNK_CONTROL_ID / RTMP_CHUNK_INVOKE_ID
+        RTMP_CHUNK_AUDIO_ID / RTMP_CHUNK_VIDEO_ID / RTMP_CHUNK_DATA_ID
+        RTMP_CODEC_ID_H264 / RTMP_CODEC_ID_AAC
+        RTMP_AVC_SEQUENCE_HEADER / RTMP_AAC_SEQUENCE_HEADER
+    }
+}
+
+package "AMF0 编解码与数据" #FFF8EA {
+    class "AmfDecoder\n<size:11>amf.h / amf.cpp</size>" as AmfDecoder {
+        + decode(data, size, n = -1): int
+        + reset(): void
+        + getString() const: string
+        + getNumber() const: double
+        + hasObject(key) const: bool
+        + getObject(key), getObject(): AmfObject
+        + getObjects(): AmfObjects
+        {static} - decodeBoolean(data, size, value): int
+        {static} - decodeNumber(data, size, value): int
+        {static} - decodeString(data, size, value): int
+        {static} - decodeObject(data, size, objs): int
+        {static} - decodeInt16(data, size): uint16_t
+    }
+
+    class "AmfEncoder\n<size:11>amf.h / amf.cpp</size>" as AmfEncoder {
+        - m_data: shared_ptr<char>
+        - m_size, m_index: uint32_t
+        + reset(): void
+        + data(): shared_ptr<char>
+        + size() const: uint32_t
+        + encodeString(str, len, isObject = true): void
+        + encodeNumber(value), encodeBoolean(value): void
+        + encodeObjects(objs), encodeECMA(objs): void
+        - encodeInt8(value), encodeInt16(value), encodeInt32(value): void
+        - realloc(size): void
+    }
+
+    class "AmfObject\n<size:11>amf.h</size>" as AmfObject <<struct>> {
+        + type: AmfObjectType
+        + amf_string: string
+        + amf_number: double
+        + amf_boolean: bool
+    }
+
+    class "AmfObjects\n<size:11>amf.h</size>" as AmfObjects <<类型别名>> {
+        unordered_map<string, AmfObject>
+    }
+
+    enum "AmfObjectType\n<size:11>amf.h</size>" as AmfObjectType {
+        AMF_NUMBER
+        AMF_BOOLEAN
+        AMF_STRING
+    }
+
+    enum "AMF0DataType\n<size:11>amf.h</size>" as AMF0DataType {
+        AMF0_NUMBER = 0 · AMF0_BOOLEAN · AMF0_STRING
+        AMF0_OBJECT · AMF0_MOVIECLIP · AMF0_NULL
+        AMF0_UNDEFINED · AMF0_REFERENCE · AMF0_ECMA_ARRAY
+        AMF0_OBJECT_END · AMF0_STRICT_ARRAY · AMF0_DATE
+        AMF0_LONG_STRING · AMF0_UNSUPPORTED · AMF0_RECORDSET
+        AMF0_XML_DOC · AMF0_TYPED_OBJECT · AMF0_AVMPLUS
+        AMF0_INVALID = 0xff
+    }
+}
+
+package "外部：EdoyunNet 与标准库" #F1F5F9 {
+    class "TcpServer\n<size:11>EdoyunNet/TcpServer.h</size>" as TcpServer <<外部基类>> {
+        + Start(ip, port), Stop()
+        # OnConnect(fd)
+        - connects_: unordered_map<int, TcpConnection::Ptr>
+    }
+    class "TcpConnection\n<size:11>EdoyunNet/TcpConnection.h</size>" as TcpConnection <<外部基类>> {
+        + Send(data, size), IsClosed(), GetSocket()
+        + SetReadCallback(cb), SetCloseCallback(cb)
+        + GetTaskSchduler(): TaskScheduler*
+        + shared_from_this(): shared_ptr<TcpConnection>
+    }
+    class "EventLoop\n<size:11>EdoyunNet/EventLoop.h</size>" as EventLoop <<外部>> {
+        + GetTaskSchduler(): shared_ptr<TaskScheduler>
+        + AddTimer(event, mesc): TimerId
+    }
+    class "TaskScheduler\n<size:11>EdoyunNet/TaskScheduler.h</size>" as TaskScheduler <<外部>> {
+        + AddTimer(event, mesc): TimerId
+    }
+    class "BufferReader\n<size:11>EdoyunNet/BufferReader.h</size>" as BufferReader <<外部>> {
+        + ReadableBytes(), Peek(), Retrieve(len)
+    }
+    class "字节序辅助函数\n<size:11>EdoyunNet/BufferReader.h / BufferWriter.h</size>" as ByteOrder <<外部函数组>> {
+        ReadUint16BE / ReadUint24BE / ReadUint32BE / ReadUint32LE
+        WriteUint16BE / WriteUint24BE / WriteUint32BE / WriteUint32LE
+    }
+    class "std::enable_shared_from_this" as SharedBase<RtmpServer> <<标准库>>
+    TcpServer -[hidden]down- TcpConnection
+    TcpConnection -[hidden]down- EventLoop
+    EventLoop -[hidden]down- TaskScheduler
+    TaskScheduler -[hidden]down- BufferReader
+    BufferReader -[hidden]down- ByteOrder
+    ByteOrder -[hidden]down- SharedBase
+}
+
+Main ..> EventLoop : 创建 2 个调度线程
+Main ..> RtmpServer : Create / 配置 / Start
+Build ..> TcpServer : 链接 EdoyunNet
+RtmpServer -up-|> TcpServer
+RtmpServer -up-|> Rtmp
+RtmpServer -up-|> SharedBase
+RtmpServer --> EventLoop : loop_（非拥有）
+RtmpServer o-- "0..*" RtmpSession : rtmp_sessions_\n按 stream_path 索引
+RtmpServer ..> RtmpConnection : OnConnect() 创建\nfriend RtmpConnection
+TcpServer o-- "0..*" TcpConnection : 外部基类 connects_ 强持有
+RtmpConnection -up-|> TcpConnection
+RtmpConnection -right-|> RtmpSink
+RtmpConnection ..> RtmpServer : rtmp_server_: weak_ptr\n调用会话与事件接口
+RtmpConnection ..> RtmpSession : rtmp_session_: weak_ptr
+RtmpSession ..> "0..*" RtmpSink : rtmp_sinks_: weak_ptr\npublisher_: weak_ptr（0..1）
+RtmpSession ..> AmfObjects : SendMetaData 参数
+RtmpConnection ..> ConnectionState : state_
+
+RtmpConnection o-- "1" RtmpHandshake : handshake_
+RtmpConnection o-- "1" RtmpChunk : rtmp_chunk_
+RtmpHandshake ..> HandshakeState : handshake_state_
+RtmpHandshake ..> BufferReader : Parse 消费握手字节
+RtmpChunk ..> ChunkState : state_
+RtmpChunk *-- "0..*" RtmpMessage : rtmp_message_\n按 Chunk Stream ID 保留重组上下文
+RtmpChunk ..> RtmpMessageHeader : ParseChunkHeader 临时头
+RtmpChunk ..> BufferReader : Parse 消费输入
+RtmpChunk ..> ByteOrder : 解析与生成头字段
+RtmpConnection ..> RtmpMessage : 消息分发／构造发送
+RtmpConnection ..> RtmpConstants : 控制／命令／音视频类型
+
+RtmpConnection *-- "1" AmfDecoder : amf_decoder_
+RtmpConnection *-- "1" AmfEncoder : amf_encoder_
+RtmpConnection *-- "1" AmfObjects : meta_data_
+AmfDecoder *-- "1" AmfObject : m_obj
+AmfDecoder *-- "1" AmfObjects : m_objs
+AmfObjects *-- "0..*" AmfObject : map 值
+AmfObject ..> AmfObjectType : type
+AmfDecoder ..> AMF0DataType : decode 按类型分支
+AmfEncoder ..> AMF0DataType : 写入 AMF0 类型标记
+AmfEncoder ..> AmfObjects : encodeObjects / encodeECMA 参数
+AmfDecoder ..> ByteOrder : ReadUint16BE
+AmfEncoder ..> ByteOrder : 写入长度／整数
+RtmpConnection ..> TaskScheduler : 1 毫秒延迟 RemoveSink\n捕获 session / conn 强引用
+
+legend bottom left
+  **关系**  实心菱形＝值成员　空心菱形＝shared_ptr 持有　实线箭头＝非拥有指针　虚线箭头＝调用／创建／weak_ptr（见标签）　空心三角＝继承
+  **入口与会话**  main 创建 EventLoop(2)，经 Create 获取独立 RtmpServer 实例。OnConnect 创建 RtmpConnection，连接所属调度器由 GetTaskSchduler 选择；服务按 /app/stream 保存 Session。
+  TcpServer 设置断开回调并登记连接后，由 StartEvents() 注册读事件。
+  **握手与收包**  TcpConnection 读取回调 → OnRead → RtmpHandshake::Parse：C0C1 → S0S1S2 回复 → C2 → 完成；随后 HandleChunk → RtmpChunk::Parse → 完整 RtmpMessage → HandleMessage。
+  **Chunk**  PARSE_HEADER / PARSE_BODY 分段解析；接收按 csid 保存重组上下文。发送经 SendRtmpChunks → CreateChunk → TcpConnection::Send；CreateChunk 会消耗输入消息的 lenght。
+  **AMF 与命令**  RTMP_INVOKE → AmfDecoder → connect / createStream / publish / play / DeleteStream；回复由 AmfEncoder 生成，再封成 RTMP 消息和 Chunk。RTMP_NOTIFY 的 @setDataFrame / onMetaData 进入元数据分发。
+  **发布与播放**  HandlePublish / HandlePlay → GetSession / AddSink。发布连接 HandleAudio / HandleVideo 缓存 AAC / AVC sequence header，再调用 Session::SendMediaData；Session 持锁筛选 IsPlayer，经 RtmpSink 虚接口发送给播放连接。
+  **播放输出**  新播放器尝试先发送 Session 缓存的序列头，再发送媒体；RtmpConnection::SendMediaData 维护 is_playing_ 与 has_key_frame，组装消息后发送 Chunk。此目录转发编码数据，不进行音视频编解码。
+  **清理**  OnClose 或当前代码匹配的 DeleteStream → HandleDeleteStream → 连接调度器的 1 毫秒一次性任务 RemoveSink；服务的 3000 毫秒重复任务清理 GetClients()==0 的 Session。
+  **当前边界**  DeleteStream 为源码实际大小写；ConnectionState 的 START_CONNECT / START_CREATE_STREAM / START_DELETE_STREAM 仅声明，实际初始化 HANDSHAKE 并切换 START_PUBLISH / START_PLAY。
+  **当前边界**  Session 不缓存 AmfObjects；RtmpConnection::SendMetaData 当前读取自身 meta_data_，未使用传入 metaData。RemoveSink 不重置 publisher_，清流也不重置 state_；图示调用不等于这些边界已修复。
+  **别名**  RtmpSession::Ptr＝shared_ptr<RtmpSession>；RtmpServer::EventCallback＝function<void(string type, string streampath)>。RtmpConnection 的 shared_from_this 来自外部 TcpConnection 基类。
+  覆盖 RtmpServer 的全部 17 个文件：7 个 .cpp、9 个 .h、1 个 CMakeLists.txt，无子目录；列出 9 个类、3 个 struct、5 个 enum，并补充 AmfObjects 别名与 RTMP 常量组。
+  类框保留真实函数名及关键成员；构造／析构、完整参数类型和完整分支留在源码中。浅灰包中的 EdoyunNet 类型不计入本目录覆盖数。
+endlegend
+@enduml

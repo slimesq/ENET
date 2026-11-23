@@ -27,11 +27,7 @@ void ConnectionManager::AddConn(std::string const& idefy, TcpConnection::Ptr con
         return;
     }
     std::lock_guard<std::mutex> lock(mutex_);
-    auto it = connMaps_.find(idefy);
-    if (it == connMaps_.end())  //说明这个连接器未加入
-    {
-        connMaps_.emplace(idefy, conn);
-    }
+    this->connMaps_.try_emplace(idefy, conn);
 }
 
 void ConnectionManager::RmvConn(std::string const& idefy)
@@ -42,11 +38,7 @@ void ConnectionManager::RmvConn(std::string const& idefy)
     }
 
     std::lock_guard<std::mutex> lock(mutex_);
-    auto it = connMaps_.find(idefy);
-    if (it != connMaps_.end())  //查询到
-    {
-        connMaps_.erase(idefy);
-    }
+    this->connMaps_.erase(idefy);
 }
 
 TcpConnection::Ptr ConnectionManager::QueryConn(std::string const& idefy)

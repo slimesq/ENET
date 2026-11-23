@@ -105,8 +105,8 @@ CPP
 | --- | --- |
 | `EventLoop` | 创建并持有多个调度器和工作线程，提供 Channel、定时器与调度器选择接口 |
 | `TaskScheduler` | 在线程入口 `Start()` 中反复处理定时器和 I/O，保存本调度器的定时器队列与停止标志 |
-| `EpollTaskScheduler` | 继承 TaskScheduler，持有自己的 epoll fd 和 `channels_` 表，实现事件注册与分发 |
-| `Channel` | 保存一个 socket fd、关注事件和回调，将本次就绪事件分发给对应回调 |
+| `EpollTaskScheduler` | 继承 TaskScheduler，持有自己的 epoll fd 和按注册 ID 索引的 `channels_` 表 |
+| `Channel` | 保存一个 socket fd、关注事件和回调，分发就绪事件。连接 Channel 还弱绑定所属连接 |
 | `Acceptor` | 准备监听 socket，在监听读事件回调中接受连接 |
 | `TcpConnection` | 持有连接 Channel 和收发缓冲区，保存选中的调度器指针 |
 
@@ -131,9 +131,7 @@ CPP
 
 因此，`EventLoop::Loop()` 在这里负责创建并启动工作线程；持续处理事件的循环在 `TaskScheduler::Start()` 中。`Loop()` 返回后，主线程继续创建服务，并调用 `TcpServer::Start()` 建立监听。
 
-`native_handle()` 只是取得原生线程句柄，不是启动线程的动作。线程在构造 `std::thread` 时已经启动。
-
-实际服务入口中，负载、登录和信令显式使用 `EventLoop(1)`，RTMP 使用 `EventLoop(2)`。当前头文件的构造默认参数是 `uint32_t(-1)`，不能根据成员 `num_threads_` 声明处的初始值 1，推断无参构造只会启动一个线程；阅读和片段示例都以入口中的显式参数为准。
+负载、登录和信令的入口显式使用 `EventLoop(1)`，RTMP 使用 `EventLoop(2)`。头文件的构造默认参数是 `uint32_t(-1)`，会转换为 `uint32_t` 的最大值。阅读和运行示例时以各入口的显式参数为准。
 
 ### 3.2 每一轮循环做什么
 
@@ -170,41 +168,37 @@ I/O 回调也在这条调用链上同步执行；没有额外的业务任务队�
 
 ### 4.2 ADD、MOD、DEL 怎样选择
 
-[EpollTaskScheduler::UpdateChannel()](../EdoyunNet/EpollTaskScheduler.cpp) 先查询 `channels_` 是否已有该 fd：
+[EpollTaskScheduler::UpdateChannel()](../EdoyunNet/EpollTaskScheduler.cpp) 根据 Channel 中保存的注册 ID 查表，并核对表项中的对象。
 
-| 表中是否已有 fd | Channel 是否仍关注事件 | 当前操作 |
+| Channel 是否已注册 | Channel 是否仍关注事件 | 当前操作 |
 | --- | --- | --- |
-| 没有 | 有关注事件 | 保存 Channel，并执行 `EPOLL_CTL_ADD` |
-| 已有 | 有关注事件 | 执行 `EPOLL_CTL_MOD` |
-| 已有 | 没有关注事件 | 执行 `EPOLL_CTL_DEL`，再从表中移除 |
-| 没有 | 没有关注事件 | 不注册 |
+| 否 | 有关注事件 | 分配新注册 ID，保存 Channel，并执行 `EPOLL_CTL_ADD` |
+| 是 | 有关注事件 | 沿用注册 ID，执行 `EPOLL_CTL_MOD` |
+| 是 | 没有关注事件 | 执行 `EPOLL_CTL_DEL`，移除表项并清空 Channel 的注册 ID |
+| 否 | 没有关注事件 | 不注册 |
 
-显式调用 `RmoveChannel()` 也会在找到 fd 后执行 DEL 并移除表项。方法名中的拼写按源码保留。
+显式调用 `RmoveChannel()` 也会按注册 ID 找到对应的 Channel 后执行 DEL 并移除表项。方法名中的拼写按源码保留。
 
-这些操作用互斥锁保护 `channels_` 的修改，但当前 `epoll_ctl` 失败只打印提示，没有把失败完整传回上层，也没有回滚先前的表项变化。下文的正常轨迹以相关系统调用成功为前提，不能只凭表中存在 Channel 就认定内核注册成功。
+互斥锁保护 `channels_` 的查找与修改。ADD 失败时会撤回新表项。操作失败会打印提示，上层仍拿不到结果。下文的正常轨迹以相关系统调用成功为前提。
 
 ### 4.3 epoll 怎样找回 Channel
 
-注册时，`Update()` 保存：
+注册时，`Update()` 将注册 ID 和关注事件交给内核。
 
 ```cpp
-event.data.ptr = Channel.get();
-event.events = Channel->GetEvents();
+event.data.u64 = _registrationId;
+event.events = _channel.GetEvents();
 ```
 
-`epoll_wait()` 返回相应事件时，应用从 `events[n].data.ptr` 取出原来的地址，再调用：
-
-```cpp
-((Channel*)events[n].data.ptr)->HandleEvent(events[n].events);
-```
+`epoll_wait()` 返回事件后，调度器持锁用 `events[n].data.u64` 查找 `channels_`。找不到对应注册便跳过。找到后，调度器复制一份 `ChannelPtr`，然后解锁并调用 `channel->HandleEvent(events[n].events)`。这份局部强引用保证 Channel 至少存活到本次分派结束。每次 ADD 使用新 ID，即使系统复用了 socket fd，已移除注册的旧事件也无法匹配新连接。
 
 内核返回的是注册时保存的数据和本次就绪位，C++ 回调由用户态代码调用；具体语义见 [epoll_wait(2)](https://man7.org/linux/man-pages/man2/epoll_wait.2.html)。
 
 这是 I/O 就绪通知：应用仍要在回调中调用 `accept/recv/send` 等操作。返回读就绪也不代表一条业务消息已经收齐，消息完整性仍按阶段二的协议规则判断；具体收发返回值在阶段四核对。
 
-`channels_` 表通过 `shared_ptr<Channel>` 持有对象，`data.ptr` 只保存原始指针，不增加引用计数。从表中移除 Channel 后，已返回的事件仍可能保存它的地址；处理这些事件时，Channel 对象是否仍然存活，需要结合对象销毁和跨线程时序检查，留到阶段十一处理。
+连接 Channel 通过 `Tie()` 保存所属连接的弱引用。`Channel::HandleEvent()` 先尝试取得该连接的强引用，失败时跳过回调，成功时将强引用保留到本次分派结束。监听 Channel 由 `Acceptor` 持有，不调用 `Tie()`。监听回调和 `Acceptor` 的停机时序留到阶段十一核对。
 
-`Channel::HandleEvent()` 按就绪位依次检查读、写、挂断和错误。同一个 fd 的本次就绪结果可能同时包含多个事件位，因此可能触发多个回调；当前挂断分支调用关闭回调后会返回。
+`Channel::HandleEvent()` 按就绪位依次检查读、写、挂断和错误。同一个 fd 的就绪结果可以触发多个回调。挂断分支调用关闭回调后返回。
 
 ## 5. 跟一次新连接，确定执行线程
 
@@ -234,7 +228,7 @@ epoll_wait
 
 ### 5.2 新连接选择调度器，不等于立即切换线程
 
-各服务的 `OnConnect()` 调用 `EventLoop::GetTaskSchduler()`，将选中的调度器指针传给连接构造函数。连接随后直接调用这个调度器的 `UpdateChannel()`，不再经过固定转发到 0 号的 `EventLoop::UpdateChannel()`。
+各服务的 `OnConnect()` 调用 `EventLoop::GetTaskSchduler()`，将选中的调度器指针传给连接构造函数。派生连接构造完成后，`TcpServer` 先设置断开回调并登记连接，再调用 `StartEvents()`。该方法用 `Tie()` 绑定连接，开启读关注，最后调用所选调度器的 `UpdateChannel()`。
 
 `GetTaskSchduler()` 初始索引为 1，到末尾会回到 0：
 
@@ -251,11 +245,12 @@ epoll_wait
 | 动作 | 执行线程 |
 | --- | --- |
 | 处理监听事件、`OnAccept()`、业务 `OnConnect()` | 工作线程 0 |
-| 构造新连接、设置回调和非阻塞、向调度器 1 注册 Channel | 仍是工作线程 0 |
-| `OnConnect()` 返回，`TcpServer::AddConnection()` 保存连接 | 工作线程 0 |
+| 构造新连接、设置业务回调和非阻塞 | 工作线程 0 |
+| `OnConnect()` 返回，设置断开回调，调用 `TcpServer::AddConnection()` | 工作线程 0 |
+| `StartEvents()` 将连接 Channel 注册到调度器 1 | 工作线程 0 |
 | 后续由调度器 1 的 epoll 触发该连接的读写回调 | 工作线程 1 |
 
-传入调度器指针只是确定注册归属，不会让正在执行的构造函数自动切换到另一个线程。Channel 注册后，另一个工作线程就可能开始处理它的就绪事件。因此，注册 Channel、完成业务派生对象的构造和把连接保存到连接表，并不是不可分割的一步；相关生命周期检查留到阶段十一。
+调度器指针确定事件的接收方。新连接回调在工作线程 0 同步完成构造、登记和注册步骤。Channel 一旦注册，工作线程 1 就可能开始处理它的就绪事件。连接表的其他跨线程访问和停机顺序留到阶段十一核对。
 
 0 号调度器也会被轮转选中，因此 0 号工作线程既接入连接，也可能处理普通连接事件。另需注意，`TcpConnection::Send()` 会直接调用 `HandleWrite()`；“epoll 触发的回调由所属工作线程执行”不等于“连接的所有方法都只由该线程调用”。发送路径在阶段四展开。
 
@@ -314,7 +309,7 @@ num_events = epoll_wait(epollfd_, events, 512, 0);
 
 1. 在 `TaskScheduler::Start()` 入口设置断点，查看工作线程及调用栈；需要核对创建者时，再看 `EventLoop::Loop()` 中的线程创建处。
 2. 在 `Acceptor::OnAccept()` 中，区分监听 fd 与 `accept()` 返回的新连接 fd。
-3. 在具体服务的 `OnConnect()` 和连接注册处，查看当前线程及选中的调度器编号，核对第五节的执行轨迹。
+3. 在具体服务的 `OnConnect()` 和 `StartEvents()` 处，查看当前线程及选中的调度器编号，核对第五节的执行轨迹。
 4. 已有正常数据收发时，再在 `TcpConnection::HandleRead()` 处确认所属线程；只建立连接而不发送数据时，不要求该断点命中。
 
 可以用熟悉的 TCP 工具建立连接，不需要发送 JOIN、登录或 RTMP 命令。负载服务的单调度器入口适合先观察接入；两个调度器的分配可对照 RTMP 的现有网络入口做静态推演，不要求此时推流。
@@ -325,16 +320,16 @@ num_events = epoll_wait(epollfd_, events, 512, 0);
 
 用源码回答以下问题：
 
-1. `EventLoop::Loop()` 返回后，哪个函数仍在工作线程中循环？`native_handle()` 是否负责启动线程？
+1. `EventLoop::Loop()` 在哪里启动工作线程？返回后，哪个函数仍在工作线程中循环？
 2. 启用两个调度器时，监听 Channel 在哪里，新连接的前几次选择是什么？
 3. 第一个新连接选中 1 号调度器后，构造函数在哪个线程执行？后续 epoll 读回调又在哪个线程执行？
 4. `Channel::events_` 与 `HandleEvent(events)` 的参数各表示什么？改变关注位后还要调用什么？
-5. `channels_` 持有 `shared_ptr<Channel>`，为什么仍要检查 `data.ptr` 所指的 Channel 对象是否存活？
+5. 调度器如何用 `data.u64` 跳过旧注册的事件？分派期间分别由谁持有 Channel 和 TCP 连接？
 6. 零超时为什么会忙轮询？为什么只把超时改成 -1 还不够？
 
 完成标准：
 
-- [ ] 能追踪一次“注册 Channel → epoll 返回事件 → 通过指针分发回调”，区分监听 fd、连接 fd 和 epoll fd。
+- [ ] 能追踪一次“注册 Channel → epoll 返回注册 ID → 查表并分派回调”，区分监听 fd、连接 fd 和 epoll fd。
 - [ ] 能说明监听、新连接与两种定时器接口的调度器归属，区分构造时的当前线程与后续事件线程。
 - [ ] 能解释当前 LT、零超时循环、停止标志及 join 的关系，并指出仍需阶段十一核对的生命周期问题。
 

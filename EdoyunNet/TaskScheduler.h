@@ -4,7 +4,6 @@
 #include "Timer.h"
 #include "Channel.h"
 #include <atomic>
-#include <mutex>
 
 class TaskScheduler
 {
@@ -28,7 +27,6 @@ public:
 
 private:
     int id_ = 0;
-    std::mutex mutex_;
     TimerQueue timer_queue_;
     std::atomic_bool is_shutdown_;
 };

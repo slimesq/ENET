@@ -16,7 +16,7 @@ LoginServer::LoginServer(EventLoop* eventloop)
     if (client_->Connect("172.21.205.121", 8523))
     {
         client_->getMonitorInfo();
-        id_ = loop_->AddTimer(
+        this->loop_->AddTimer(
             [this]() {
                 client_->getMonitorInfo();
                 return true;

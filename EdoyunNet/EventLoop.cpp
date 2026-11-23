@@ -1,6 +1,6 @@
 #include "EventLoop.h"
 
-EventLoop::EventLoop(uint32_t num_threads) : index_(1), num_threads_(num_threads)
+EventLoop::EventLoop(uint32_t num_threads) : num_threads_{num_threads}
 {
     this->Loop();
 }
@@ -26,7 +26,6 @@ std::shared_ptr<TaskScheduler> EventLoop::GetTaskSchduler()
         }
         return task_schduler;
     }
-    return nullptr;
 }
 
 TimerId EventLoop::AddTimer(TimerEvent const& event, uint32_t mesc)
@@ -75,7 +74,6 @@ void EventLoop::Loop()
         task_schdulers_.push_back(task_schduler_ptr);
         std::shared_ptr<std::thread> thread(
             new std::thread(&TaskScheduler::Start, task_schduler_ptr.get()));
-        thread->native_handle();
         threads_.push_back(thread);
     }
 }

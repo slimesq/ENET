@@ -41,7 +41,6 @@ public:
 
 private:
     std::mutex mutex_;
-    bool has_publisher_ = false;
     std::weak_ptr<RtmpSink> publisher_;
     std::unordered_map<int, std::weak_ptr<RtmpSink>> rtmp_sinks_;
 

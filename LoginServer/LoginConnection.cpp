@@ -6,16 +6,12 @@
 LoginConnection::LoginConnection(TaskScheduler* scheduler, int socket)
     : TcpConnection(scheduler, socket)
 {
-    //
     this->SetReadCallback([this](std::shared_ptr<TcpConnection> conn, BufferReader& buffer) {
         return this->OnRead(buffer);
     });
 }
 
-LoginConnection::~LoginConnection()
-{
-    Clear();
-}
+LoginConnection::~LoginConnection() = default;
 
 bool LoginConnection::OnRead(BufferReader& buffer)
 {
@@ -37,7 +33,7 @@ void LoginConnection::HandleMessage(BufferReader& buffer)
     {
         return;
     }
-    packet_head* head = (packet_head*)buffer.Peek();
+    auto const* head{reinterpret_cast<packet_head const*>(buffer.Peek())};
     if (buffer.ReadableBytes() < head->len)
     {
         return;
@@ -45,13 +41,13 @@ void LoginConnection::HandleMessage(BufferReader& buffer)
     switch (head->cmd)
     {
         case Login:
-            HandleLogin((packet_head*)buffer.Peek());
+            this->HandleLogin(head);
             break;
         case Register:
-            HandleRegister((packet_head*)buffer.Peek());
+            this->HandleRegister(head);
             break;
         case Destory:
-            HandleDestory((packet_head*)buffer.Peek());
+            this->HandleDestory(head);
             break;
         default:
             break;
@@ -70,10 +66,6 @@ bool LoginConnection::IsTimeout(uint64_t timestamp)  //true就是超时
     //计算差值
     int64_t time = nowTimestamp - timestamp;
     return abs(time) > TIMEOUT;
-}
-
-void LoginConnection::Clear()
-{
 }
 
 void LoginConnection::HandleRegister(packet_head const* data)

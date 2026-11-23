@@ -16,11 +16,9 @@ private:
     friend class RtmpConnection;
     RtmpServer(EventLoop* eventloop);
     void AddSesion(std::string stream_path);  //每个seesion由流路径来区分
-    void RemoveSession(std::string stream_path);
 
     RtmpSession::Ptr GetSession(std::string stream_path);
     bool HasPublisher(std::string stream_path);
-    bool HasSession(std::string stream_path);
     void NotifyEvent(std::string type, std::string stream_path);
 
     virtual TcpConnection::Ptr OnConnect(int socket);

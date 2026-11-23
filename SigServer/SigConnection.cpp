@@ -28,7 +28,7 @@ void SigConnection::DisConnected()
 void SigConnection::AddCustom(std::string const& code)
 {
     //添加客户,这个客户可能是拉流器可能是推流器
-    for (auto const idefy : objectes_)
+    for (auto const& idefy : this->objectes_)
     {
         if (idefy == code)  //目标客户端已经添加
         {
@@ -183,11 +183,6 @@ void SigConnection::HandleOtherMessage(packet_head const* data)
     //鼠标，键盘消息 ,转发
     if (conn_ && state_ == PULLER)  //说明当前是在拉流，
     {
-        //  if(data->cmd == MOUSEMOVE)
-        //  {
-        //         MouseMove_body* mouse = (MouseMove_body*)data;
-        //         printf("mouse xl: %d xr: %d yl: %d yr: %d\n",mouse->xl_ratio,mouse->xr_ratio,mouse->yl_ratio,mouse->yr_ratio);
-        //  }
         conn_->Send((char const*)data, data->len);
     }
 }

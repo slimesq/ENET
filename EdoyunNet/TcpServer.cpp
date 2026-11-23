@@ -7,13 +7,14 @@ TcpServer::TcpServer(EventLoop* eventloop)
 {
     acceptor_->SetNewConnectCallback([this](int fd) {
         TcpConnection::Ptr conn = this->OnConnect(fd);
-        if (conn)
+        if (conn && !conn->IsClosed())
         {
-            this->AddConnection(fd, conn);
             conn->SetDisConnectCallback([this](TcpConnection::Ptr conn) {
                 int fd = conn->GetSocket();
                 this->RemoveConnection(fd);
             });
+            this->AddConnection(fd, conn);
+            conn->StartEvents();
         }
     });
 }
