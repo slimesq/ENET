@@ -3,6 +3,7 @@
 #include <memory>
 #include <mutex>
 #include <mysql.h>
+#include <string>
 
 class ORMManager
 {
@@ -23,6 +24,7 @@ public:
                       int online,
                       long recently_login,
                       char const* sig_server);
+    bool updateClient(std::string const& _usercode, long _recentlyLogin);
 
 protected:
     void deleteClientByUsercode(char const* usercode);

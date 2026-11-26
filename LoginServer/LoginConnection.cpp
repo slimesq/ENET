@@ -115,7 +115,8 @@ void LoginConnection::HandleLogin(packet_head const* data)
         //我们需要判断用户是否存在
         std::string code = login->GetCode();
         //通过数据库来查询code是否存在
-        MYSQL_ROW row = ORMManager::GetInstance()->UserLogin(code.c_str());
+        auto* const orm{ORMManager::GetInstance()};
+        MYSQL_ROW row{orm->UserLogin(code.c_str())};
         if (row == NULL)  //用户未注册
         {
             reply.resultCode = SERVER_ERROR;
@@ -130,20 +131,22 @@ void LoginConnection::HandleLogin(packet_head const* data)
             }
             else
             {
-                printf("login \n");
-                reply.resultCode = S_OK;
-                reply.SetIp("172.21.205.121");
-                reply.port = 6539;
-                printf("fanhui ip:%s\r\n", reply.GetIp().c_str());
-                //修改记录
-                //我们先获取当前用户消息
-                //获取当前时间
-                auto now = std::chrono::system_clock::now();
-                auto nowTimestamp =
+                auto const now{std::chrono::system_clock::now()};
+                auto const nowTimestamp{
                     std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch())
-                        .count();
-                ORMManager::GetInstance()->insertClient(
-                    row[0], row[1], row[2], row[3], 1, nowTimestamp, "172.21.205.121");
+                        .count()};
+                if (orm->updateClient(code, nowTimestamp))
+                {
+                    printf("login \n");
+                    reply.resultCode = S_OK;
+                    reply.SetIp("172.21.205.121");
+                    reply.port = 6539;
+                    printf("fanhui ip:%s\r\n", reply.GetIp().c_str());
+                }
+                else
+                {
+                    reply.resultCode = SERVER_ERROR;
+                }
             }
         }
     }

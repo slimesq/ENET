@@ -93,6 +93,30 @@ void ORMManager::insertClient(char const* name,
     }
 }
 
+bool ORMManager::updateClient(std::string const& _usercode, long _recentlyLogin)
+{
+    std::string escapedCode{};
+    escapedCode.resize(_usercode.size() * 2 + 1);
+    auto const length{mysql_real_escape_string(
+        &this->mysql_, escapedCode.data(), _usercode.data(), _usercode.size())};
+    if (length == static_cast<unsigned long>(-1))
+    {
+        printf("Update failed: %s\n", mysql_error(&this->mysql_));
+        return false;
+    }
+    escapedCode.resize(length);
+
+    std::string const query{
+        "UPDATE clients SET USER_ONLINE = 1, USER_RECENTLY_LOGIN = " +
+        std::to_string(_recentlyLogin) + " WHERE USER_CODE = '" + escapedCode + "'"};
+    if (mysql_query(&this->mysql_, query.c_str()))
+    {
+        printf("Update failed: %s\n", mysql_error(&this->mysql_));
+        return false;
+    }
+    return mysql_affected_rows(&this->mysql_) > 0;
+}
+
 void ORMManager::deleteClientByUsercode(char const* usercode)
 {
     char query[1024];
