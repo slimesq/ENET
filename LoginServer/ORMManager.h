@@ -3,6 +3,7 @@
 #include <memory>
 #include <mutex>
 #include <mysql.h>
+#include <optional>
 #include <string>
 
 class ORMManager
@@ -15,7 +16,7 @@ public:
                       char const* password,
                       char const* usercode,
                       char const* sig_server);
-    MYSQL_ROW UserLogin(char const* usercode);
+    std::optional<bool> UserLogin(char const* _usercode);
     void UserDestroy(char const* usercode);
     void insertClient(char const* name,
                       char const* acount,
@@ -28,7 +29,7 @@ public:
 
 protected:
     void deleteClientByUsercode(char const* usercode);
-    MYSQL_ROW selectClientByUsercode(char const* usercode);
+    std::optional<bool> selectClientByUsercode(char const* _usercode);
 
 private:
     ORMManager();

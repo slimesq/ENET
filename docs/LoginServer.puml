@@ -34,9 +34,7 @@ package "登录服务与连接" #EDF5FF {
         - HandleDestory(data: const packet_head*): void
     }
     class "TcpClient\n<size:11>TcpClient.h / TcpClient.cpp</size>" as TcpClient {
-        - file_: FILE*
         - sockfd_: int
-        - info_: sysinfo
         - Monitor_info_: Monitor_body
         + Create(): void
         + Connect(ip, port): bool
@@ -53,11 +51,11 @@ package "数据库访问" #ECF9F5 {
         - mysql_: MYSQL
         {static} + GetInstance(): ORMManager*
         + UserRegister(...): void
-        + UserLogin(usercode): MYSQL_ROW
+        + UserLogin(usercode): std::optional<bool>
         + UserDestroy(usercode): void
         + insertClient(...): void
         + updateClient(usercode: std::string const&, recentlyLogin: long): bool
-        # selectClientByUsercode(usercode): MYSQL_ROW
+        # selectClientByUsercode(usercode): std::optional<bool>
         # deleteClientByUsercode(usercode): void
     }
 }
@@ -207,13 +205,14 @@ legend bottom left
   **接入** OnConnect 经 GetTaskSchduler 选择调度器并创建 LoginConnection。构造函数设置读回调，TcpServer 设置断开回调并登记连接后，由 StartEvents() 注册读事件。
   **报文** OnRead 循环调用 HandleMessage；完整报文按 Cmd 分派，不完整报文保留在 BufferReader。
   **注册** HandleRegister → IsTimeout（60 秒）→ UserLogin 查询 code → UserRegister → insertClient → Send RegisterResult。
-  **登录** HandleLogin → IsTimeout → UserLogin → 检查 row[4] 的 online 状态 → updateClient 按 code 更新在线状态和最近登录时间 → Send LoginResult。
+  **登录** HandleLogin → IsTimeout → UserLogin → 按 optional<bool> 判断是否找到用户及是否在线 → updateClient 更新离线用户 → Send LoginResult。
   更新成功时填写 S_OK 和信令服务地址，更新失败时返回 SERVER_ERROR。失败应答的 IP 为空字符串，端口为 0。
   **注销** HandleDestory → UserDestroy → deleteClientByUsercode；数据库操作为删除 clients 中的记录。
   **数据库** GetInstance 使用 call_once 创建单例；SQL 在 ORMManager.cpp 内执行 INSERT / SELECT / UPDATE / DELETE。
+  查询只读取 USER_ONLINE，释放结果集后按值返回查询状态和在线标记。
   密码来自 ENET_DB_PASSWORD；连接参数由源码配置，省略具体值。该目录没有独立 SQL 或配置文件。
   **上报** LoginServer 构造时创建 TcpClient；连接成功后立即上报，并通过 AddTimer 每 1000 ms 再次上报。
-  Create 使用 sysinfo 缓存 totalram；getMonitorInfo → get_mem_usage → MemAvailable → Monitor_body → Send。
+  get_mem_usage 每次读取 /proc/meminfo 并调用 sysinfo，按 mem_unit 换算总量，再用 Monitor_body 上报。
   定时回调返回 true 以重复执行。
   覆盖 LoginServer 全部 11 个文件：4 个 class、7 个 struct、2 个 enum，共 13 个本地命名类型。
   保留实际 API 与类型拼写（包括 Destory、Minotor、ALREADY_REDISTERED、SeCode）；外部类型单独分组。

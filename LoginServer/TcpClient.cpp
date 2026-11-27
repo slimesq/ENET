@@ -1,26 +1,17 @@
 #include "TcpClient.h"
-#include <string.h>
+#include <cstdio>
+#include <cstdlib>
 #include <sys/socket.h>
+#include <sys/sysinfo.h>
 #include <arpa/inet.h>
 #include <unistd.h>
 
-TcpClient::TcpClient() : file_{nullptr}, sockfd_{-1}
+TcpClient::TcpClient() : sockfd_{-1}
 {
 }
 
 void TcpClient::Create()
 {
-    //获取内存
-    file_ = fopen("/proc/meminfo", "r");
-    if (!file_)
-    {
-        printf("open file fialed\n");
-        return;
-    }
-    memset(&info_, 0, sizeof(info_));
-
-    //初始化这个info
-    sysinfo(&info_);
     //创建socket
     sockfd_ = ::socket(AF_INET, SOCK_STREAM, 0);
     Monitor_info_.SetIp("172.21.205.121");
@@ -47,7 +38,6 @@ bool TcpClient::Connect(std::string ip, uint16_t port)
 
 void TcpClient::Close()
 {
-    fclose(file_);
     if (sockfd_)
     {
         ::close(sockfd_);
@@ -66,30 +56,39 @@ void TcpClient::getMonitorInfo()
 
 void TcpClient::get_mem_usage()
 {
-    //获取内存再去发送
-    size_t bytes_used;
-    char* line = NULL;
-    int index = 0;
-    int avimem = 0;
-
-    while (getline(&line, &bytes_used, this->file_) != -1)
+    auto* const file{std::fopen("/proc/meminfo", "r")};
+    if (!file)
     {
-        if (++index <= 2)
-        {
-            continue;
-        }
+        printf("open /proc/meminfo failed\n");
+        return;
+    }
 
-        if (strstr(line, "MemAvailable") != NULL)
+    size_t capacity{0};
+    char* line{nullptr};
+    long long availableKB{-1};
+    while (getline(&line, &capacity, file) != -1)
+    {
+        if (std::sscanf(line, "MemAvailable: %lld", &availableKB) == 1)
         {
-            sscanf(line, "%*s%d%*s", &avimem);
             break;
         }
     }
+    std::free(line);
+    std::fclose(file);
 
-    int t = info_.totalram / 1024.0;
-    double mem = (t - avimem) * 100 / t;
-    Monitor_info_.mem = (uint8_t)mem;
-    Send((uint8_t*)&Monitor_info_, Monitor_info_.len);
+    struct sysinfo info{};
+    if (availableKB < 0 || ::sysinfo(&info) != 0)
+    {
+        return;
+    }
+    const double totalKB{static_cast<double>(info.totalram) * info.mem_unit / 1024.0};
+    if (totalKB <= 0 || availableKB > totalKB)
+    {
+        return;
+    }
+    const double usage{(totalKB - availableKB) * 100 / totalKB};
+    this->Monitor_info_.mem = static_cast<uint8_t>(usage);
+    this->Send(reinterpret_cast<uint8_t*>(&this->Monitor_info_), this->Monitor_info_.len);
 }
 
 void TcpClient::Send(uint8_t* data, uint32_t size)

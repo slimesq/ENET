@@ -15,8 +15,6 @@ protected:
     void Send(uint8_t* data, uint32_t size);
 
 private:
-    FILE* file_;
     int sockfd_;
-    struct sysinfo info_;
     Monitor_body Monitor_info_;
 };

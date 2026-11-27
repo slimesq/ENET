@@ -50,9 +50,9 @@ void ORMManager::UserRegister(char const* name,
     return insertClient(name, acount, password, usercode, 0, nowTimestamp, sig_server);
 }
 
-MYSQL_ROW ORMManager::UserLogin(char const* usercode)
+std::optional<bool> ORMManager::UserLogin(char const* _usercode)
 {
-    return selectClientByUsercode(usercode);
+    return this->selectClientByUsercode(_usercode);
 }
 
 void ORMManager::UserDestroy(char const* usercode)
@@ -133,32 +133,29 @@ void ORMManager::deleteClientByUsercode(char const* usercode)
     }
 }
 
-MYSQL_ROW ORMManager::selectClientByUsercode(char const* usercode)
+std::optional<bool> ORMManager::selectClientByUsercode(char const* _usercode)
 {
-    char qeury[1024];
-    MYSQL_ROW row;
-    MYSQL_RES* res;
-    sprintf(qeury, "SELECT * FROM clients WHERE USER_CODE = '%s'", usercode);
+    char query[1024];
+    sprintf(query, "SELECT USER_ONLINE FROM clients WHERE USER_CODE = '%s'", _usercode);
     printf("selectClientByUsercode\r\n");
-    if (mysql_query(&mysql_, qeury))
+    if (mysql_query(&this->mysql_, query))
     {
-        //大于0失败
-        printf("Delete failed: %s\n", mysql_error(&mysql_));
-        return NULL;
+        printf("Select failed: %s\n", mysql_error(&this->mysql_));
+        return std::nullopt;
     }
-    else
+
+    auto* const result{mysql_store_result(&this->mysql_)};
+    if (!result)
     {
-        //获取查询结果
-        res = mysql_store_result(&mysql_);
-        if (res)
-        {
-            //从结构获取行
-            row = mysql_fetch_row(res);
-            //释放这个结果
-            mysql_free_result(res);
-            return row;
-        }
-        printf("Delete successful\n");
+        return std::nullopt;
     }
-    return NULL;
+
+    std::optional<bool> online{};
+    auto const row{mysql_fetch_row(result)};
+    if (row)
+    {
+        online = row[0] && std::atoi(row[0]) != 0;
+    }
+    mysql_free_result(result);
+    return online;
 }

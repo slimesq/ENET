@@ -82,8 +82,8 @@ void LoginConnection::HandleRegister(packet_head const* data)
     {
         std::string code = login->GetCode();
         //通过数据库来查询code是否存在
-        MYSQL_ROW row = ORMManager::GetInstance()->UserLogin(code.c_str());
-        if (row == NULL)  //未注册
+        auto const online{ORMManager::GetInstance()->UserLogin(code.c_str())};
+        if (!online.has_value())  //未注册
         {
             ORMManager::GetInstance()->UserRegister(login->GetName().c_str(),
                                                     login->GetCount().c_str(),
@@ -116,15 +116,15 @@ void LoginConnection::HandleLogin(packet_head const* data)
         std::string code = login->GetCode();
         //通过数据库来查询code是否存在
         auto* const orm{ORMManager::GetInstance()};
-        MYSQL_ROW row{orm->UserLogin(code.c_str())};
-        if (row == NULL)  //用户未注册
+        auto const online{orm->UserLogin(code.c_str())};
+        if (!online.has_value())  //用户未注册
         {
             reply.resultCode = SERVER_ERROR;
         }
         else
         {
             //判断用户是否一级登录
-            if (atoi(row[4]))  //在线
+            if (*online)  //在线
             {
                 printf("online \n");
                 reply.resultCode = ALREADY_LOGIN;
