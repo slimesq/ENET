@@ -8,6 +8,7 @@ int main()
     if (!sig_server->Start("172.21.205.121", 6539))
     {
         printf("sig server failed\n");
+        return 1;
     }
     printf("sig server success\n");
     getchar();

@@ -257,7 +257,7 @@ bool RtmpConnection::HandleAudio(RtmpMessage& rtmp_msg)
     }
 
     //TODO session 发送音频数据；
-    session->SendMediaData(type, rtmp_msg.timestamp, rtmp_msg.playload, rtmp_msg.lenght);
+    session->SendMediaData(type, rtmp_msg._timestamp, rtmp_msg.playload, rtmp_msg.lenght);
     return true;
 }
 
@@ -292,7 +292,7 @@ bool RtmpConnection::HandleVideo(RtmpMessage& rtmp_msg)
     }
 
     //TODO session 发送视频数据；
-    session->SendMediaData(type, rtmp_msg.timestamp, rtmp_msg.playload, rtmp_msg.lenght);
+    session->SendMediaData(type, rtmp_msg._timestamp, rtmp_msg.playload, rtmp_msg.lenght);
     return true;
 }
 

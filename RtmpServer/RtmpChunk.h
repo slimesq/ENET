@@ -2,6 +2,7 @@
 #include "../EdoyunNet/BufferWriter.h"
 #include "RtmpMessage.h"
 #include <map>
+#include <atomic>
 
 class RtmpChunk
 {
@@ -29,7 +30,7 @@ public:
     }
     int GetStreamId() const
     {
-        return stream_id_;
+        return this->m_streamId;
     }
 
 protected:
@@ -41,7 +42,8 @@ protected:
 private:
     State state_;
     int chunk_stream_id_ = 0;
-    static int stream_id_;
+    static std::atomic_int s_nextStreamId;
+    const int m_streamId;
     uint32_t in_chunk_size_ = 128;
     uint32_t out_chunk_size_ = 128;
     std::map<int, RtmpMessage> rtmp_message_;

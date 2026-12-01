@@ -83,12 +83,16 @@ package "信令协议 · define.h" as Protocol #ECF9F5 {
     package "入房与流控制" #F7FCFA {
         class Join_body <<struct>> {
             id: array<char, 10>
+            + SetId(str): void
+            + GetId() const: string
         }
         class JoinReply_body <<struct>> {
             result: ResultCode
         }
         class ObtainStream_body <<struct>> {
             id: array<char, 10>
+            + SetId(str): void
+            + GetId() const: string
         }
         class ObtainStreamReply_body <<struct>> {
             result: ResultCode
@@ -97,10 +101,14 @@ package "信令协议 · define.h" as Protocol #ECF9F5 {
         class CreateStreamReply_body <<struct>> {
             result: ResultCode
             streamAddres: array<char, 70>
+            + SetstreamAddres(str): void
+            + GetstreamAddres() const: string
         }
         class PlayStream_body <<struct>> {
             result: ResultCode
             streamAddres: array<char, 70>
+            + SetstreamAddres(str): void
+            + GetstreamAddres() const: string
         }
         class PlayStreamReplay_body <<struct>> {
             result: ResultCode
@@ -220,6 +228,7 @@ legend bottom center
     TcpServer 接受连接 → SigServer::OnConnect() 创建 SigConnection → TcpServer 设置断开回调并登记连接 → StartEvents() 注册读事件。
     读事件 → OnRead() → HandleMessage()。
     JOIN 登记识别码。OBTAINSTREAM 查目标，受理后保存 conn_，再通知建流或返回已有流地址。
+    识别码和流地址共用 EdoyunNet/FixedString.h。写入短值后补零，读取最多到字段末尾。
     CREATESTREAM 应答成功且地址非空时通知拉流方播放；失败时解除关联并通知拉流方。
     PULLER 已持有 conn_ 时，转发鼠标／键盘消息。
     忙碌连接收到 DELETESTREAM，或连接关闭时，清理对端关系。

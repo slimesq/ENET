@@ -9,6 +9,7 @@ int main()
     if (!login_server->Start("172.21.205.121", 9867))
     {
         printf("LoginServer server failed\n");
+        return 1;
     }
     printf("LoginServer server success\n");
     getchar();

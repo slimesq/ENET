@@ -87,24 +87,24 @@ package "网络协议（#pragma pack：1 字节）" as Protocol #FFF8EA {
             + code, name, passwd: array<char, 20>
             + count: array<char, 12>
             + timestamp: uint64_t
-            + SetCode(str), GetCode()
-            + SetName(str), GetName()
-            + SetCount(str), GetCount()
-            + SetPasswd(str), GetPasswd()
+            + SetCode(str), GetCode() const
+            + SetName(str), GetName() const
+            + SetCount(str), GetCount() const
+            + SetPasswd(str), GetPasswd() const
         }
         class "UserLogin" as UserLogin <<struct>> {
             + code: array<char, 20>
             + count: array<char, 12>
             + passwd: array<char, 33>
             + timestamp: uint64_t
-            + SetCode(str), GetCode()
-            + SetCount(str), GetCount()
-            + SetPasswd(str), GetPasswd()
+            + SetCode(str), GetCode() const
+            + SetCount(str), GetCount() const
+            + SetPasswd(str), GetPasswd() const
         }
         class "UserDestory" as UserDestory <<struct>> {
             + code: array<char, 20>
             + SeCode(str): void
-            + GetCode(): string
+            + GetCode() const: string
         }
     }
 
@@ -117,7 +117,7 @@ package "网络协议（#pragma pack：1 字节）" as Protocol #FFF8EA {
             + port: uint16_t
             + ctrSvrIp: array<char, 16>
             + SetIp(str): void
-            + GetIp(): string
+            + GetIp() const: string
         }
     }
 
@@ -126,7 +126,7 @@ package "网络协议（#pragma pack：1 字节）" as Protocol #FFF8EA {
         + ip: array<char, 16>
         + port: uint16_t
         + SetIp(str): void
-        + GetIp(): string
+        + GetIp() const: string
     }
     Cmd -[hidden]right- ResultCode
 }
@@ -204,6 +204,7 @@ legend bottom left
   **启动** main 创建 EventLoop(1)，再创建 LoginServer 并调用继承的 TcpServer::Start。
   **接入** OnConnect 经 GetTaskSchduler 选择调度器并创建 LoginConnection。构造函数设置读回调，TcpServer 设置断开回调并登记连接后，由 StartEvents() 注册读事件。
   **报文** OnRead 循环调用 HandleMessage；完整报文按 Cmd 分派，不完整报文保留在 BufferReader。
+  **固定字段** EdoyunNet/FixedString.h 负责写入后补零，并在字段内读到首个零字节或字段末尾。16 字节 IPv4 字段的最后一字节保留为零。
   **注册** HandleRegister → IsTimeout（60 秒）→ UserLogin 查询 code → UserRegister → insertClient → 按插入结果回复。
   **登录** HandleLogin → IsTimeout → UserLogin → 按 optional<bool> 判断是否找到用户及是否在线 → updateClient 更新离线用户 → Send LoginResult。
   更新成功时填写 S_OK 和信令服务地址，更新失败时返回 SERVER_ERROR。失败应答的 IP 为空字符串，端口为 0。

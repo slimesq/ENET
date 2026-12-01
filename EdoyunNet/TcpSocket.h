@@ -19,6 +19,8 @@ class TcpSocket
 public:
     TcpSocket();
     virtual ~TcpSocket();
+    TcpSocket(TcpSocket const&) = delete;
+    TcpSocket& operator=(TcpSocket const&) = delete;
     int Create();
     bool Bind(std::string ip, short port);
     bool Listen(int backlog);

@@ -229,9 +229,7 @@ RtmpChunk 输出完整消息
 
 ### 6.2 从入站到出站核对时间字段
 
-阶段八区分了消息头时间字段和累计时间。当前 `HandleAudio/HandleVideo` 传给会话的是 `rtmp_msg.timestamp`，没有使用累计后的 `rtmp_msg._timestamp`；出站连接又把收到的值写入新消息的 `_timestamp`。
-
-在 `fmt=0` 的简单样例中它们可能相同，但带时间差继承的输入不能据此保证累计时间轴正确。出现时快时慢或音画不同步时，需要检查这条传递链，而不能仅因 Chunk 已完整解析就排除时间问题。
+`HandleAudio()` 和 `HandleVideo()` 将 `RtmpChunk::Parse()` 得到的完整消息时间 `rtmp_msg._timestamp` 传给会话。播放连接的 `SendMediaData()` 把这个值写入新建的出站消息，`CreateChunk()` 取其低 32 位编码。若这个值达到 `0xFFFFFF`，首块的 24 位字段填 `FF FF FF`，首块和续块的扩展字段都写同一个 32 位时间值。入站时间差继承的边界见阶段八。
 
 ### 6.3 慢播放器怎样影响分发
 

@@ -13,6 +13,7 @@ int main()
     if (!rtmp_server->Start("172.21.205.121", 1935))
     {
         printf("rtmp server failed\n");
+        return 1;
     }
     printf("rtmp server success\n");
     while (1)

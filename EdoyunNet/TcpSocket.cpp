@@ -50,12 +50,14 @@ TcpSocket::TcpSocket()
 
 TcpSocket::~TcpSocket()
 {
+    this->Close();
 }
 
 int TcpSocket::Create()
 {
-    sockfd_ = ::socket(AF_INET, SOCK_STREAM, 0);
-    return sockfd_;
+    this->Close();
+    this->sockfd_ = ::socket(AF_INET, SOCK_STREAM, 0);
+    return this->sockfd_;
 }
 
 bool TcpSocket::Bind(std::string ip, short port)
@@ -111,6 +113,5 @@ void TcpSocket::ShutdownWrite()
     if (sockfd_ != -1)
     {
         shutdown(sockfd_, SHUT_WR);
-        sockfd_ = -1;
     }
 }

@@ -1,6 +1,7 @@
 #include <cstdint>
 #include <array>
 #include <string>
+#include "FixedString.h"
 
 //需要1字节对齐
 #pragma pack(push, 1)
@@ -60,13 +61,13 @@ struct Join_body : public packet_head
         len = sizeof(Join_body);
         id.fill('\0');
     }
-    void SetId(std::string const& str)
+    void SetId(std::string const& _value)
     {
-        str.copy(id.data(), id.size(), 0);
+        protocol::setFixedString(this->id, _value);
     }
-    std::string GetId()
+    std::string GetId() const
     {
-        return std::string(id.data());
+        return protocol::getFixedString(this->id);
     }
     std::array<char, 10> id;
 };
@@ -95,13 +96,13 @@ struct ObtainStream_body : public packet_head
         len = sizeof(ObtainStream_body);
         id.fill('\0');
     }
-    void SetId(std::string const& str)
+    void SetId(std::string const& _value)
     {
-        str.copy(id.data(), id.size(), 0);
+        protocol::setFixedString(this->id, _value);
     }
-    std::string GetId()
+    std::string GetId() const
     {
-        return std::string(id.data());
+        return protocol::getFixedString(this->id);
     }
     std::array<char, 10> id;
 };
@@ -139,13 +140,13 @@ struct CreateStreamReply_body : public packet_head
         result = ERROR;
         streamAddres.fill('\0');
     }
-    void SetstreamAddres(std::string const& str)
+    void SetstreamAddres(std::string const& _value)
     {
-        str.copy(streamAddres.data(), streamAddres.size(), 0);
+        protocol::setFixedString(this->streamAddres, _value);
     }
-    std::string GetstreamAddres()
+    std::string GetstreamAddres() const
     {
-        return std::string(streamAddres.data());
+        return protocol::getFixedString(this->streamAddres);
     }
     void SetCode(ResultCode const code)
     {
@@ -165,13 +166,13 @@ struct PlayStream_body : public packet_head
         result = ERROR;
         streamAddres.fill('\0');
     }
-    void SetstreamAddres(std::string const& str)
+    void SetstreamAddres(std::string const& _value)
     {
-        str.copy(streamAddres.data(), streamAddres.size(), 0);
+        protocol::setFixedString(this->streamAddres, _value);
     }
-    std::string GetstreamAddres()
+    std::string GetstreamAddres() const
     {
-        return std::string(streamAddres.data());
+        return protocol::getFixedString(this->streamAddres);
     }
     void SetCode(ResultCode const code)
     {

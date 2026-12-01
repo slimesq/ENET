@@ -86,18 +86,19 @@ CPP
 
 | 操作 | 当前行为与阅读重点 |
 | --- | --- |
-| `Create()` | 调用 `socket(AF_INET, SOCK_STREAM, 0)`，返回并保存 fd |
+| `Create()` | 先关闭自身原有 fd，再调用 `socket(AF_INET, SOCK_STREAM, 0)`，返回并保存新 fd |
 | `Bind()` | 填充地址，对端口调用 `htons()`，返回绑定是否成功 |
 | `Listen()` | 调用 `listen()`，返回是否成功 |
 | `Accept()` | 调用一次 `accept()`，返回新连接 fd 或错误 |
 | `SocketUtil::SetNonBlock()` | 用 `fcntl` 设置 `O_NONBLOCK`；当前没有完整检查这两次 `fcntl` 的失败 |
-| `Close()` | 显式关闭 fd，并把保存的值设为 -1 |
+| `Close()` | 关闭非负 fd，并把保存的值设为 -1；析构也调用它，重复关闭为空操作 |
+| `ShutdownWrite()` | 调用 `shutdown(fd, SHUT_WR)` 结束发送方向，仍保留 fd，由后续 Close 或析构释放；当前服务路径未调用它 |
 
 监听 fd 在 `Acceptor::Listen()` 中设置非阻塞；接入后的连接 fd 在 `TcpConnection` 构造函数中再次设置。Linux 的 `accept()` 不会自动把监听 socket 的 `O_NONBLOCK` 状态继承给新 socket，见 [accept(2)](https://man7.org/linux/man-pages/man2/accept.2.html)。
 
 这里区分三种 fd：epoll fd 标识一个 epoll 实例，监听 fd 用于接入连接，新连接 fd 用于收发数据。
 
-`Channel` 保存 socket fd、关注事件与回调，析构时不关闭 fd。监听 fd 通过 `Acceptor::Close → TcpSocket::Close` 显式关闭，连接 fd 最终由 `TcpConnection` 析构关闭；完整关闭时序在阶段十一核对。
+`Channel` 保存 socket fd、关注事件与回调，析构时不关闭 fd。监听 fd 由 `TcpSocket` 拥有，`Acceptor::Close` 先注销并释放监听 Channel，再关闭该 fd；Acceptor 析构也执行这条清理。`Accept()` 返回的新连接 fd 不存入 TcpSocket，由接收它的 `TcpConnection` 拥有并最终在析构中关闭。完整关闭时序在阶段十一核对。
 
 ### 2.2 每个对象负责什么
 
@@ -268,7 +269,7 @@ epoll_wait
 
 LT/ET 的 API 语义可查 [epoll(7)](https://man7.org/linux/man-pages/man7/epoll.7.html)。本阶段核对当前触发方式，接入批量化或 ET 改造按需深入。
 
-`OnAccept()` 当前用 `fd > 0` 判断接入成功，而系统调用成功也可能返回 fd 0；同时，创建 socket 和设置属性的失败还缺少完整检查。这些是当前实现的边界，不是 epoll 的规则。
+`OnAccept()` 用 `fd >= 0` 判断接入成功，包含合法的 fd 0；若没有设置新连接回调，就直接关闭新 fd。监听启动时会检查 socket 创建结果，Bind/Listen 失败也会归还已创建的 socket；设置非阻塞和 socket 属性的失败仍缺少完整检查。这些是当前实现的边界，不是 epoll 的规则。
 
 ### 6.2 零超时为什么形成忙轮询
 

@@ -237,15 +237,19 @@ legend bottom left
   **调度**  EventLoop 构造时为每个 EpollTaskScheduler 启动一个线程。TaskScheduler::Start 每轮先处理 TimerQueue，再调用虚函数 HandleEvent。
   **事件分派**  epoll_wait 返回 data.u64 中的注册 ID。调度器在锁内取得 ChannelPtr，释放锁后调用 Channel::HandleEvent()。已注销的 ID 可以直接跳过。
   连接 Channel 从 m_owner 取得强引用，使连接在本次事件分派期间保持存活。
-  **套接字**  TcpSocket 封装 socket、bind、listen、accept 等调用。SocketUtil 通过 fcntl 和 setsockopt 设置 fd。
+  **套接字**  TcpSocket 不可复制，拥有自身创建的监听 fd。Create 先关闭旧 fd，Close 和析构释放该 fd；ShutdownWrite 只结束发送方向，仍保留 fd 所有权。
+  Accept 返回的新连接 fd 不存入 TcpSocket，由接收它的 TcpConnection 拥有。fd 0 也是有效描述符。SocketUtil 通过 fcntl 和 setsockopt 设置 fd。
+  **监听清理**  socket 创建、Bind 或 Listen 失败时，Acceptor 返回失败并归还已创建的 fd。Acceptor::Close 先注销并释放监听 Channel，再关闭监听 fd；析构也调用 Close。
+  OnAccept 没有新连接回调时直接关闭刚接受的 fd。注销监听不等待已进入的接入回调，停机仍需协调其存活。
   **收发**  HandleRead 经 BufferReader::Read 调用 recv。Send 入队后尝试写入，BufferWriter::Send 调用 send，短写保留 Packet::writeIndex，队列未清空时关注写事件。
-  **关闭**  Close() 注销 Channel，再依次调用业务关闭回调和服务器断开回调。连接析构时关闭 fd。
+  **关闭**  TcpConnection::Close() 注销 Channel，再依次调用业务关闭回调和服务器断开回调。连接析构时关闭非负 fd。
   已由 shared_ptr 管理的连接进入 HandleWrite() 时会取得局部强引用，在释放连接锁之后再释放该引用。
   **定时器**  EventLoop 把定时器操作转给第一个调度器。TimerQueue 持锁取出到期节点，释放锁后执行回调。回调返回 true 且任务仍登记时才重新排期。
   **友元**  TcpServer 可设置连接的断开回调并调用 StartEvents()，EpollTaskScheduler 可维护 Channel 的注册 ID，TimerQueue 可访问 Timer 的私有回调和超时信息。
   **别名**  ChannelPtr＝shared_ptr<Channel>，Channel::EventCallback＝function<void()>，NewConnectCallback＝function<void(int)>。
   **别名**  TimerId＝uint32_t，TimerEvent＝function<bool()>，TcpConnection::Ptr＝shared_ptr<TcpConnection>。
   **别名**  TcpConnection::ReadCallback＝function<bool(Ptr, BufferReader&)>，CloseCallback 和 DisConnectCallback 均为 function<void(Ptr)>。
-  覆盖 EdoyunNet 的 23 个文件。类框列出业务接口及关键成员，构造／析构声明、#include 和完整分支留在源码中。
+  **协议辅助**  FixedString.h 提供 protocol::setFixedString / getFixedString，按固定数组边界写入和读取字符串，供登录和信令协议复用。
+  覆盖 EdoyunNet 的 24 个文件。类框列出业务接口及关键成员，构造／析构声明、#include 和完整分支留在源码中。
 endlegend
 @enduml

@@ -5,11 +5,15 @@
 int main()
 {
     EventLoop loop(2);
-    TcpServer* server = new TcpServer(&loop);
-    server->Start("127.0.0.1", 1996);
+    TcpServer server{&loop};
+    if (!server.Start("127.0.0.1", 1996))
+    {
+        std::cout << "server failed" << std::endl;
+        return 1;
+    }
     std::cout << "server start" << std::endl;
     getchar();
-    server->Stop();
+    server.Stop();
     std::cout << "server terminate" << std::endl;
     return 0;
 }

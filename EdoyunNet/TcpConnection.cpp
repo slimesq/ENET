@@ -35,8 +35,8 @@ void TcpConnection::StartEvents()
 
 TcpConnection::~TcpConnection()
 {
-    int fd = channel_->GetSocket();
-    if (fd > 0)
+    int const fd{this->channel_->GetSocket()};
+    if (fd >= 0)
     {
         ::close(fd);
     }

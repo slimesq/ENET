@@ -2,13 +2,12 @@
 #include <string.h>
 #include <limits>
 
-int RtmpChunk::stream_id_ = 0;
+std::atomic_int RtmpChunk::s_nextStreamId{0};
 
-RtmpChunk::RtmpChunk()
+RtmpChunk::RtmpChunk() : m_streamId{++s_nextStreamId}
 {
     state_ = PARSE_HEADER;
     chunk_stream_id_ = -1;
-    ++stream_id_;
 }
 
 RtmpChunk::~RtmpChunk()
@@ -56,14 +55,15 @@ int RtmpChunk::Parse(BufferReader& in_buffer, RtmpMessage& out_rtmp_msg)
 int RtmpChunk::CreateChunk(uint32_t csid, RtmpMessage& in_msg, char* buf, uint32_t buf_size)
 {
     const uint32_t chunkSize{this->out_chunk_size_};
-    if (chunkSize == 0)
+    if (chunkSize == 0 || csid < 2 || csid > 65599 || in_msg.lenght > 0xffffff)
     {
         return -1;
     }
 
     char basicHeader[3]{};
     const auto basicHeaderSize{static_cast<uint32_t>(this->CreateBasicHeader(0, csid, basicHeader))};
-    const bool hasExtendedTimestamp{in_msg._timestamp >= 0xffffff};
+    auto const timestamp{static_cast<uint32_t>(in_msg._timestamp)};
+    const bool hasExtendedTimestamp{timestamp >= 0xffffff};
     const uint64_t chunkHeaderSize{basicHeaderSize + (hasExtendedTimestamp ? 4U : 0U)};
     const uint64_t payloadSize{in_msg.lenght};
     const uint64_t continuationCount{payloadSize == 0 ? 0 : (payloadSize - 1) / chunkSize};
@@ -80,7 +80,7 @@ int RtmpChunk::CreateChunk(uint32_t csid, RtmpMessage& in_msg, char* buf, uint32
     buf_offset += this->CreateMessageHeader(0, in_msg, buf + buf_offset);
     if (hasExtendedTimestamp)
     {
-        WriteUint32BE((char*)buf + buf_offset, (uint32_t)in_msg.extend_timestamp);
+        WriteUint32BE(buf + buf_offset, timestamp);
         buf_offset += 4;
     }
     while (in_msg.lenght > 0)
@@ -95,7 +95,7 @@ int RtmpChunk::CreateChunk(uint32_t csid, RtmpMessage& in_msg, char* buf, uint32
             buf_offset += this->CreateBasicHeader(3, csid, buf + buf_offset);
             if (hasExtendedTimestamp)
             {
-                WriteUint32BE(buf + buf_offset, (uint32_t)in_msg.extend_timestamp);
+                WriteUint32BE(buf + buf_offset, timestamp);
                 buf_offset += 4;
             }
         }
@@ -124,24 +124,24 @@ int RtmpChunk::ParseChunkHeader(BufferReader& buffer)
         return -1;
     }
     bytes_used += 1;
-    uint8_t csid = flags & 0x3f;
+    uint32_t csid = flags & 0x3f;
     if (csid == 0)  //2字节
+    {
+        if (buf_size < (bytes_used + 1))
+        {
+            return 0;
+        }
+
+        csid = 64 + buf[bytes_used];
+        bytes_used += 1;
+    }
+    else if (csid == 1)  //3字节
     {
         if (buf_size < (bytes_used + 2))
         {
             return 0;
         }
-
-        csid += buf[bytes_used] + 64;
-        bytes_used += 1;
-    }
-    else if (csid == 1)  //3字节
-    {
-        if (buf_size < (bytes_used + 3))
-        {
-            return 0;
-        }
-        csid += buf[bytes_used + 1] * 255 + buf[bytes_used] + 64;
+        csid = 64 + ReadUint16LE(reinterpret_cast<char*>(buf + bytes_used));
         bytes_used += 2;
     }
 
@@ -258,13 +258,13 @@ int RtmpChunk::CreateBasicHeader(uint8_t fmt, uint32_t csid, char* buf)
 {
     int len = 0;
 
-    if (csid >= 64 + 255)  //说明这个basic头占3字节
+    if (csid >= 64 + 256)  //basic头占3字节
     {
         buf[len++] = (fmt << 6) | 1;
         buf[len++] = (csid - 64) & 0xff;
         buf[len++] = ((csid - 64) >> 8) & 0xff;
     }
-    else if (csid >= 64)  //占3字节
+    else if (csid >= 64)  //basic头占2字节
     {
         buf[len++] = (fmt << 6) | 0;
         buf[len++] = (csid - 64) & 0xff;
@@ -282,9 +282,10 @@ int RtmpChunk::CreateMessageHeader(uint8_t fmt, RtmpMessage& rtmp_msg, char* buf
 
     if (fmt <= 2)
     {
-        if (rtmp_msg._timestamp < 0xffffff)
+        auto const timestamp{static_cast<uint32_t>(rtmp_msg._timestamp)};
+        if (timestamp < 0xffffff)
         {
-            WriteUint24BE((char*)buf, (uint32_t)rtmp_msg._timestamp);
+            WriteUint24BE(buf, timestamp);
         }
         else
         {

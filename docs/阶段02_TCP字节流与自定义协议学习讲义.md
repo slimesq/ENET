@@ -20,6 +20,7 @@
 | [LoginServer/define.h](../LoginServer/define.h) | `packet_head`、`UserLogin`、`LoginResult` |
 | [LoadBanceServer/loaddefine.h](../LoadBanceServer/loaddefine.h) | `Login_Info`、`LoginReply`；负载协议复用登录协议的包头与命令 |
 | [SigServer/define.h](../SigServer/define.h) | 独立定义的包头、`JOIN` 及其他信令包 |
+| [FixedString.h](../EdoyunNet/FixedString.h) | 登录和信令共用的固定字符字段读写 |
 | [BufferReader.h](../EdoyunNet/BufferReader.h) | 可读字节、查看与消费接口 |
 | [SigConnection.cpp](../SigServer/SigConnection.cpp) | `OnRead → HandleMessage → HandleJion` 及消费位置 |
 | [客户端 defin.h](https://github.com/slimesq/ECloudAssistant/blob/main/UI/tool/defin.h) | 对应字段、命令值与排列 |
@@ -89,11 +90,11 @@
 
 `pack(1)` 不负责字节序、固定字符串终止、命令合法性或收包长度检查。把网络字节直接强制转换成结构体指针，也是当前实现对布局和对象访问方式的依赖，不能据此把原始内存发送当作通用序列化方案。RTMP 的编码规则在阶段八另学。
 
-### 3.3 固定数组与字符串终止
+### 3.3 固定字符数组的读写边界
 
-`Join_body` 构造时清零数组，所以新对象写入 `"345"` 后，剩余位置仍是零。但 `SetId()` 中的 `std::string::copy` 本身不会追加 `'\0'`，见 [copy 的说明](https://learn.microsoft.com/en-us/cpp/standard-library/basic-string-class?view=msvc-170#copy)。
+`Join_body` 构造时清零数组。`SetId()` 调用 `protocol::setFixedString()`，最多复制 10 字节，再把未写入的部分补零。复用对象写入 `"345"` 时，三个字符之后的七个字节都会清零。
 
-`GetId()` 用 `std::string(id.data())` 按 C 字符串读取，要求数组内包含 `'\0'` 终止符。填满 10 个非零字节时，就没有终止符；按这种读取方式，应为终止符保留位置。复用对象改写短字符串时，也要检查旧内容是否已清除。
+`GetId()` 调用 `protocol::getFixedString()`，只在这 10 字节内找第一个 `'\0'`。找到就读到该位置之前，否则读取全部 10 字节。短识别码用零补齐，恰好占满字段的识别码也能完整读取。
 
 因此，“收到 14 字节”只证明这一帧按声明长度到齐，不能证明识别码内容已经合法。
 
@@ -103,7 +104,7 @@
 
 ```sh
 probeDir="$(mktemp -d)"
-c++ -std=c++17 -I. -x c++ - -o "$probeDir/EnetJoinLayout" <<'CPP'
+c++ -std=c++17 -I. -IEdoyunNet -x c++ - -o "$probeDir/EnetJoinLayout" <<'CPP'
 #include "SigServer/define.h"
 #include <cstddef>
 #include <cstdio>
@@ -177,7 +178,7 @@ len=14 cmd=5
   → 检查 len 至少为 4，并在允许的消息长度范围内
   → 结合服务、方向和 cmd，核对该消息类型规定的整包长度；JOIN 请求应为 len == 14
   → 当前可读不足 len：保留字节并退出本轮解析
-  → 整帧到齐：检查必须读取消息体才能判断的条件，例如 id 是否包含终止符
+  → 整帧到齐：在字段范围内读取 id，再按业务约定检查其内容
   → 分发完整合法消息
   → 消费这一帧 len 字节
   → 若仍有字节，继续检查下一帧
@@ -267,7 +268,6 @@ while (buffer.ReadableBytes() > 0)
 | `len=0` | 可通过现有检查并进入分发。如果处理函数返回，`Retrieve(0)` 不推进，外层退出本轮解析，非法帧仍留在缓冲区 |
 | `0 < len < 4` | 声明长度连包头都容不下，却仍可能进入分发并错误移动边界 |
 | `cmd=JOIN`、`len=4` | 只有包头却进入 `HandleJion`，按 `Join_body` 读取 id 会越过当前帧的有效范围 |
-| id 的 10 字节全非零 | 帧长正确，`GetId()` 所需的字符串终止条件仍不满足 |
 
 业务函数把指针转换成 `Join_body*`，并不会自动完成这些检查。对于当前固定格式的 JOIN 请求，应检查整包长度是否为 14 字节，并核对识别码字段。
 

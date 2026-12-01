@@ -1,38 +1,46 @@
 #include "Acceptor.h"
 #include "EventLoop.h"
-#include <string.h>
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+#include <unistd.h>
 Acceptor::Acceptor(EventLoop* eventloop) : loop_(eventloop), tcp_socket_(new TcpSocket())
 {
 }
 
 Acceptor::~Acceptor()
 {
+    this->Close();
 }
 
 int Acceptor::Listen(std::string ip, uint16_t port)
 {
-    if (tcp_socket_->GetSocket() > 0)
+    this->Close();
+    int const fd{this->tcp_socket_->Create()};
+    if (fd < 0)
     {
-        tcp_socket_->Close();
+        std::printf("Socket error %d msg:%s\r\n", errno, std::strerror(errno));
+        return -1;
     }
-    int fd = tcp_socket_->Create();
-    channelPtr_.reset(new Channel(fd));
     SocketUtil::SetNonBlock(fd);
     SocketUtil::SetReuseAddr(fd);
     SocketUtil::SetReusePort(fd);
 
     if (!tcp_socket_->Bind(ip, port))
     {
-        printf("Bind error %d msg:%s\r\n", errno, strerror(errno));
+        std::printf("Bind error %d msg:%s\r\n", errno, std::strerror(errno));
+        this->Close();
         return -1;
     }
 
     if (!tcp_socket_->Listen(1024))
     {
-        printf("Listen error %d\r\n", errno);
+        std::printf("Listen error %d\r\n", errno);
+        this->Close();
         return -2;
     }
 
+    this->channelPtr_.reset(new Channel{fd});
     channelPtr_->SetReadCallback([this]() { this->OnAccept(); });
     channelPtr_->EnableReading();
     loop_->UpdateChannel(channelPtr_);
@@ -41,21 +49,26 @@ int Acceptor::Listen(std::string ip, uint16_t port)
 
 void Acceptor::Close()
 {
-    if (tcp_socket_->GetSocket() > 0)
+    if (this->channelPtr_)
     {
-        loop_->RmoveChannel(channelPtr_);
-        tcp_socket_->Close();
+        this->loop_->RmoveChannel(this->channelPtr_);
+        this->channelPtr_.reset();
     }
+    this->tcp_socket_->Close();
 }
 
 void Acceptor::OnAccept()
 {
-    int fd = tcp_socket_->Accept();
-    if (fd > 0)
+    int const fd{this->tcp_socket_->Accept()};
+    if (fd >= 0)
     {
         if (new_connectCb_)
         {
             new_connectCb_(fd);
+        }
+        else
+        {
+            ::close(fd);
         }
     }
 }
