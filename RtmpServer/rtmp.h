@@ -14,27 +14,26 @@ static int const RTMP_VIDEO = 0x09;
 static int const RTMP_NOTIFY = 0x12;
 static int const RTMP_INVOKE = 0x14;
 
-//chunk类型
+// RTMP Basic Header 的 fmt，决定 Chunk Message Header 的字段布局。
 static int const RTMP_CHUNK_TYPE_0 = 0;
 static int const RTMP_CHUNK_TYPE_1 = 1;
 static int const RTMP_CHUNK_TYPE_2 = 2;
 static int const RTMP_CHUNK_TYPE_3 = 3;
 
-//RTMP消息ID
-
+// Chunk Stream ID（CSID）。规范保留 2 给协议控制消息，3～6 由项目分配。
 static int const RTMP_CHUNK_CONTROL_ID = 2;
 static int const RTMP_CHUNK_INVOKE_ID = 3;
 static int const RTMP_CHUNK_AUDIO_ID = 4;
 static int const RTMP_CHUNK_VIDEO_ID = 5;
 static int const RTMP_CHUNK_DATA_ID = 6;
 
-//编码类型
+// FLV 媒体负载中的编码标记，分别对应视频 CodecID 和音频 SoundFormat。
 static int const RTMP_CODEC_ID_H264 = 7;
 static int const RTMP_CODEC_ID_AAC = 10;
 
-//元数据类型ID
+// ENET 内部的序列头标记。AVC 和 AAC 在线上分别使用视频消息类型 9 和音频消息类型 8。
 static int const RTMP_AVC_SEQUENCE_HEADER = 0x18;
-static int const RTMP_AAC_SEQUENCE_HEADER = 0x19;  //rtmp协议文档
+static int const RTMP_AAC_SEQUENCE_HEADER = 0x19;
 
 class Rtmp
 {

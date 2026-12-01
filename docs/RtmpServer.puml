@@ -134,9 +134,9 @@ package "握手、Chunk 与消息" #ECF9F5 {
     }
 
     class "RtmpMessage\n<size:11>RtmpMessage.h</size>" as RtmpMessage <<struct>> {
-        + timestamp, lenght, stream_id, extend_timestamp: uint32_t
+        + timestamp, length, stream_id, extend_timestamp: uint32_t
         + _timestamp: uint64_t
-        + type_id, codeId: uint8_t
+        + type_id: uint8_t
         + csid, index: uint32_t
         + playload: shared_ptr<char>
         + Clear(): void
@@ -144,7 +144,7 @@ package "握手、Chunk 与消息" #ECF9F5 {
     }
 
     class "RtmpMessageHeader\n<size:11>RtmpMessage.h</size>" as RtmpMessageHeader <<struct>> {
-        + timestamp[3], lenght[3]: uint8_t
+        + timestamp[3], length[3]: uint8_t
         + type_id: uint8_t
         + stream_id[4]: uint8_t
     }
@@ -305,7 +305,7 @@ legend bottom left
   **握手与收包**  TcpConnection 读取回调 → OnRead → RtmpHandshake::Parse：C0C1 → S0S1S2 回复 → C2 → 完成；随后 HandleChunk → RtmpChunk::Parse → 完整 RtmpMessage → HandleMessage。
   **Chunk**  PARSE_HEADER / PARSE_BODY 分段解析，按 CSID 保存重组上下文。
   **转发**  SendMediaData 沿用入站完整消息的 _timestamp，按播放连接的流 ID 重新封装。
-  **发送**  SendRtmpChunks → CreateChunk → TcpConnection::Send。CreateChunk 会消耗输入消息的 lenght。
+  **发送**  SendRtmpChunks → CreateChunk → TcpConnection::Send。CreateChunk 会消耗输入消息的 length。
   **AMF 与命令**  RTMP_INVOKE → AmfDecoder → connect / createStream / publish / play / DeleteStream；回复由 AmfEncoder 生成，再封成 RTMP 消息和 Chunk。RTMP_NOTIFY 的 @setDataFrame / onMetaData 进入元数据分发。
   **发布与播放**  HandlePublish / HandlePlay → GetSession / AddSink。发布连接 HandleAudio / HandleVideo 缓存 AAC / AVC sequence header，再调用 Session::SendMediaData；Session 持锁筛选 IsPlayer，经 RtmpSink 虚接口发送给播放连接。
   **播放输出**  新播放器尝试先发送 Session 缓存的序列头，再发送媒体；RtmpConnection::SendMediaData 维护 is_playing_ 与 has_key_frame，组装消息后发送 Chunk。此目录转发编码数据，不进行音视频编解码。

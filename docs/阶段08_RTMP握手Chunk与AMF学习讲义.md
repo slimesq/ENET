@@ -26,7 +26,7 @@
 | [RtmpConnection.cpp](../RtmpServer/RtmpConnection.cpp) | 握手与 Chunk 交接、消息分派、命令处理 |
 | 客户端 [RtmpPublisher.cpp](https://github.com/slimesq/ECloudAssistant/blob/main/Pusher/rtmp/RtmpPublisher.cpp)、[RtmpConnection.cpp](https://github.com/slimesq/ECloudAssistant/blob/main/Pusher/rtmp/RtmpConnection.cpp) | 发起握手、接收结果、继续发布流程 |
 
-`lenght`、`playload`、`CretaeStream` 等名称保留源码拼写。采集、编解码和渲染内部仍按客户端规划学习。
+`playload`、`CretaeStream` 等名称保留源码拼写。采集、编解码和渲染内部仍按客户端规划学习。
 
 理论有疑问时，查 [Adobe RTMP 原始规范（SRS 镜像）](https://ossrs.net/lts/en-us/assets/files/rtmp_specification_1.0-25a467618b92a3115bc97d4b0038b0ff.pdf)中的 Chunk Stream 第 5～7 章、Commands 文档第 3～4 章，以及 [Adobe AMF0 原始规范（SRS 镜像）](https://ossrs.net/lts/en-us/assets/files/amf0_spec_121207-ac97fd4db9408706cd816b681ca3918c.pdf)的基本类型章节。PDF 合并了多份文档，查章节时同时确认所属文档。
 
@@ -285,7 +285,7 @@ int main()
         method.c_str(), decoder.getNumber(), first, second);
 
     RtmpMessage message{};
-    message.lenght = 300;
+    message.length = 300;
     message.type_id = 20;
     message.stream_id = 1;
     message.playload.reset(new char[300], std::default_delete<char[]>{});
@@ -294,15 +294,15 @@ int main()
     RtmpChunk chunk{};
     std::array<char, 314> bytes{};
     const int tooSmall{chunk.CreateChunk(3, message, bytes.data(), bytes.size() - 1)};
-    std::printf("short_buffer=%d remaining_length=%u\n", tooSmall, message.lenght);
-    if (tooSmall != -1 || message.lenght != 300)
+    std::printf("short_buffer=%d remaining_length=%u\n", tooSmall, message.length);
+    if (tooSmall != -1 || message.length != 300)
     {
         return 1;
     }
 
     const int encoded{chunk.CreateChunk(3, message, bytes.data(), bytes.size())};
-    std::printf("chunk_bytes=%d remaining_length=%u\n", encoded, message.lenght);
-    if (encoded != 314 || message.lenght != 0)
+    std::printf("chunk_bytes=%d remaining_length=%u\n", encoded, message.length);
+    if (encoded != 314 || message.length != 0)
     {
         return 1;
     }
@@ -331,7 +331,7 @@ continuation=C3,C3
 
 这里的 `decode(..., 1)` 表示本次取一个 AMF 值，返回值是累计计入的字节数。先保存字符串，再解析下一项数值，是因为解码器保存的是有限的当前结果，不是返回完整的参数数组。
 
-`remaining_length=0` 是当前 `CreateChunk()` 的实际行为：它递减输入消息的 `lenght` 直到 0。不要把这个函数当作不修改输入的序列化接口；保留原长度时，应在调用前保存所需值。
+`remaining_length=0` 是当前 `CreateChunk()` 的实际行为：它递减输入消息的 `length` 直到 0。不要把这个函数当作不修改输入的序列化接口；保留原长度时，应在调用前保存所需值。
 
 先解释输出与第四、五节的字节关系即可；这里只把 `1.0` 改成 `2.0` 比较一次，不要求扩展成新的协议工具。
 
@@ -357,15 +357,17 @@ continuation=C3,C3
 
 ### 7.2 Chunk Parse 每次只推进一步
 
-`RtmpChunk` 中需要同时观察两层进度：
+跟踪 `RtmpChunk` 时，同时观察解析状态和对应的 `RtmpMessage` 字段。
 
 | 状态或字段 | 作用 |
 | --- | --- |
 | `PARSE_HEADER/PARSE_BODY` | 当前解析头还是当前块体 |
 | `chunk_stream_id_` | 当前块所属 CSID |
 | `rtmp_message_[csid]` | 对应 Chunk Stream 的消息与继承上下文 |
-| `index` | 当前 Message 已累计的负载字节数 |
-| `lenght` | 这条 Message 的总负载长度 |
+| `index` | 当前消息已重组的负载字节数，也是下一块写入 `playload` 的偏移 |
+| `length` | 这条 Message 的总负载长度 |
+| `playload` | 持有负载字节数组的 `shared_ptr`，输出消息时可共享同一份负载 |
+| `_timestamp` | 完整消息的时间戳（毫秒），用于媒体转发与出站分块 |
 
 `Parse()` 返回值的含义：
 
@@ -386,7 +388,7 @@ continuation=C3,C3
 | 3 | fmt=3 头 | 1 | 128 | 173 | 否 |
 | 4 | 第二块负载 | 128 | 256 | 45 | 否 |
 | 5 | fmt=3 头 | 1 | 256 | 44 | 否 |
-| 6 | 最后一块负载 | 44 | 300 → 0（复制到输出后内部重置） | 0 | 是，输出的 index=lenght=300 |
+| 6 | 最后一块负载 | 44 | 300 → 0（复制到输出后内部重置） | 0 | 是，输出的 index=length=300 |
 
 最后一次输出后，内部消息调用 `Clear()` 为下一条做准备，不能把内部重置后的 index 与已经输出的消息混看。
 

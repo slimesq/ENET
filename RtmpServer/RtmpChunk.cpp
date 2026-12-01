@@ -32,7 +32,7 @@ int RtmpChunk::Parse(BufferReader& in_buffer, RtmpMessage& out_rtmp_msg)
         if (ret > 0 && chunk_stream_id_ >= 0)  //解析成功
         {
             auto& rtmp_msg = rtmp_message_[chunk_stream_id_];
-            if (rtmp_msg.index == rtmp_msg.lenght)  //说明message是一个完整的
+            if (rtmp_msg.index == rtmp_msg.length)  //说明message是一个完整的
             {
                 if (rtmp_msg.timestamp >= 0xffffff)
                 {
@@ -55,7 +55,7 @@ int RtmpChunk::Parse(BufferReader& in_buffer, RtmpMessage& out_rtmp_msg)
 int RtmpChunk::CreateChunk(uint32_t csid, RtmpMessage& in_msg, char* buf, uint32_t buf_size)
 {
     const uint32_t chunkSize{this->out_chunk_size_};
-    if (chunkSize == 0 || csid < 2 || csid > 65599 || in_msg.lenght > 0xffffff)
+    if (chunkSize == 0 || csid < 2 || csid > 65599 || in_msg.length > 0xffffff)
     {
         return -1;
     }
@@ -65,9 +65,9 @@ int RtmpChunk::CreateChunk(uint32_t csid, RtmpMessage& in_msg, char* buf, uint32
     auto const timestamp{static_cast<uint32_t>(in_msg._timestamp)};
     const bool hasExtendedTimestamp{timestamp >= 0xffffff};
     const uint64_t chunkHeaderSize{basicHeaderSize + (hasExtendedTimestamp ? 4U : 0U)};
-    const uint64_t payloadSize{in_msg.lenght};
+    const uint64_t payloadSize{in_msg.length};
     const uint64_t continuationCount{payloadSize == 0 ? 0 : (payloadSize - 1) / chunkSize};
-    const uint64_t capacity{payloadSize + this->KChunkMessageHeaderLenght[0] +
+    const uint64_t capacity{payloadSize + this->KChunkMessageHeaderLength[0] +
                             (continuationCount + 1) * chunkHeaderSize};
     if (capacity > buf_size || capacity > static_cast<uint64_t>((std::numeric_limits<int>::max)()))
     {
@@ -83,14 +83,14 @@ int RtmpChunk::CreateChunk(uint32_t csid, RtmpMessage& in_msg, char* buf, uint32
         WriteUint32BE(buf + buf_offset, timestamp);
         buf_offset += 4;
     }
-    while (in_msg.lenght > 0)
+    while (in_msg.length > 0)
     {
-        if (in_msg.lenght > chunkSize)
+        if (in_msg.length > chunkSize)
         {
             memcpy(buf + buf_offset, in_msg.playload.get() + playload_offset, chunkSize);
             playload_offset += chunkSize;
             buf_offset += chunkSize;
-            in_msg.lenght -= chunkSize;
+            in_msg.length -= chunkSize;
 
             buf_offset += this->CreateBasicHeader(3, csid, buf + buf_offset);
             if (hasExtendedTimestamp)
@@ -101,9 +101,9 @@ int RtmpChunk::CreateChunk(uint32_t csid, RtmpMessage& in_msg, char* buf, uint32
         }
         else  //最后一个包
         {
-            memcpy(buf + buf_offset, in_msg.playload.get() + playload_offset, in_msg.lenght);
-            buf_offset += in_msg.lenght;
-            in_msg.lenght = 0;
+            memcpy(buf + buf_offset, in_msg.playload.get() + playload_offset, in_msg.length);
+            buf_offset += in_msg.length;
+            in_msg.length = 0;
             break;
         }
     }
@@ -145,7 +145,7 @@ int RtmpChunk::ParseChunkHeader(BufferReader& buffer)
         bytes_used += 2;
     }
 
-    uint32_t header_len = KChunkMessageHeaderLenght[fmt];
+    uint32_t header_len = KChunkMessageHeaderLength[fmt];
     if (buf_size < (header_len + bytes_used))
     {
         return 0;
@@ -161,11 +161,11 @@ int RtmpChunk::ParseChunkHeader(BufferReader& buffer)
 
     if (fmt == 0 || fmt == 1)
     {
-        uint32_t lenght = ReadUint24BE((char*)header.lenght);
-        if (rtmp_msg.lenght != lenght || !rtmp_msg.playload)
+        uint32_t length = ReadUint24BE((char*)header.length);
+        if (rtmp_msg.length != length || !rtmp_msg.playload)
         {
-            rtmp_msg.lenght = lenght;
-            rtmp_msg.playload.reset(new char[rtmp_msg.lenght], std::default_delete<char[]>());
+            rtmp_msg.length = length;
+            rtmp_msg.playload.reset(new char[rtmp_msg.length], std::default_delete<char[]>());
         }
         rtmp_msg.index = 0;
         rtmp_msg.type_id = header.type_id;
@@ -226,7 +226,7 @@ int RtmpChunk::ParseChunkBody(BufferReader& buffer)
     }
 
     auto& rtmp_msg = rtmp_message_[chunk_stream_id_];
-    uint32_t chunk_size = rtmp_msg.lenght - rtmp_msg.index;
+    uint32_t chunk_size = rtmp_msg.length - rtmp_msg.index;
     if (chunk_size > in_chunk_size_)
     {
         chunk_size = in_chunk_size_;
@@ -237,7 +237,7 @@ int RtmpChunk::ParseChunkBody(BufferReader& buffer)
         return 0;
     }
 
-    if (rtmp_msg.index + chunk_size > rtmp_msg.lenght)
+    if (rtmp_msg.index + chunk_size > rtmp_msg.length)
     {
         return -1;
     }
@@ -246,7 +246,7 @@ int RtmpChunk::ParseChunkBody(BufferReader& buffer)
     bytes_used += chunk_size;
     rtmp_msg.index += chunk_size;
 
-    if (rtmp_msg.index >= rtmp_msg.lenght || rtmp_msg.index % in_chunk_size_ == 0)
+    if (rtmp_msg.index >= rtmp_msg.length || rtmp_msg.index % in_chunk_size_ == 0)
     {  //解析出一个完整的message
         state_ = PARSE_HEADER;
     }
@@ -295,7 +295,7 @@ int RtmpChunk::CreateMessageHeader(uint8_t fmt, RtmpMessage& rtmp_msg, char* buf
     }
     if (fmt <= 1)
     {
-        WriteUint24BE((char*)buf + len, rtmp_msg.lenght);
+        WriteUint24BE((char*)buf + len, rtmp_msg.length);
         len += 3;
         buf[len++] = rtmp_msg.type_id;
     }

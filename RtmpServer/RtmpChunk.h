@@ -47,5 +47,5 @@ private:
     uint32_t in_chunk_size_ = 128;
     uint32_t out_chunk_size_ = 128;
     std::map<int, RtmpMessage> rtmp_message_;
-    int const KChunkMessageHeaderLenght[4] = {11, 7, 3, 0};
+    int const KChunkMessageHeaderLength[4] = {11, 7, 3, 0};
 };

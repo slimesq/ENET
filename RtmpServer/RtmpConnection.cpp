@@ -132,7 +132,7 @@ bool RtmpConnection::HandleInvoke(RtmpMessage& rtmp_msg)
     amf_decoder_.reset();  //解析消息
 
     //解析消息名称
-    int bytes_used = amf_decoder_.decode(rtmp_msg.playload.get(), rtmp_msg.lenght, 1);
+    int bytes_used = amf_decoder_.decode(rtmp_msg.playload.get(), rtmp_msg.length, 1);
     if (bytes_used < 0)
     {
         printf("bytes_used < 0\n");
@@ -144,7 +144,7 @@ bool RtmpConnection::HandleInvoke(RtmpMessage& rtmp_msg)
     if (rtmp_msg.stream_id == 0)
     {
         bytes_used +=
-            amf_decoder_.decode(rtmp_msg.playload.get() + bytes_used, rtmp_msg.lenght - bytes_used);
+            amf_decoder_.decode(rtmp_msg.playload.get() + bytes_used, rtmp_msg.length - bytes_used);
         //处理连接或是创建流
         if (method == "connect")
         {
@@ -158,14 +158,14 @@ bool RtmpConnection::HandleInvoke(RtmpMessage& rtmp_msg)
     else if (rtmp_msg.stream_id == stream_id_)
     {
         bytes_used += amf_decoder_.decode(
-            rtmp_msg.playload.get() + bytes_used, rtmp_msg.lenght - bytes_used, 3);
+            rtmp_msg.playload.get() + bytes_used, rtmp_msg.length - bytes_used, 3);
         stream_name_ = amf_decoder_.getString();
         stream_path_ = "/" + app_ + "/" + stream_name_;
 
-        if (rtmp_msg.lenght > bytes_used)
+        if (rtmp_msg.length > bytes_used)
         {
             bytes_used += amf_decoder_.decode(rtmp_msg.playload.get() + bytes_used,
-                                              rtmp_msg.lenght - bytes_used);
+                                              rtmp_msg.length - bytes_used);
         }
 
         if (method == "publish")
@@ -190,14 +190,14 @@ bool RtmpConnection::HandleNotify(RtmpMessage& rtmp_msg)
     amf_decoder_.reset();
 
     //解析消息名称
-    int bytes_used = amf_decoder_.decode(rtmp_msg.playload.get(), rtmp_msg.lenght, 1);
+    int bytes_used = amf_decoder_.decode(rtmp_msg.playload.get(), rtmp_msg.length, 1);
 
     std::string method = amf_decoder_.getString();
     if (method == "@setDataFrame")
     {
         amf_decoder_.reset();
         bytes_used = amf_decoder_.decode(
-            rtmp_msg.playload.get() + bytes_used, rtmp_msg.lenght - bytes_used, 1);
+            rtmp_msg.playload.get() + bytes_used, rtmp_msg.length - bytes_used, 1);
         if (bytes_used < 0)
         {
             return false;
@@ -205,7 +205,7 @@ bool RtmpConnection::HandleNotify(RtmpMessage& rtmp_msg)
         //是不是元数据
         if (amf_decoder_.getString() == "onMetaData")
         {
-            amf_decoder_.decode(rtmp_msg.playload.get() + bytes_used, rtmp_msg.lenght - bytes_used);
+            amf_decoder_.decode(rtmp_msg.playload.get() + bytes_used, rtmp_msg.length - bytes_used);
             meta_data_ = amf_decoder_.getObjects();
         }
 
@@ -247,8 +247,8 @@ bool RtmpConnection::HandleAudio(RtmpMessage& rtmp_msg)
     if (sound_format == RTMP_CODEC_ID_AAC &&
         playload[1] == 0)  //说明编码器为aac，第二字节为0说明这个音频数据为AAC序列头
     {
-        aac_sequence_header_szie_ = rtmp_msg.lenght;
-        aac_sequence_header_.reset(new char[rtmp_msg.lenght], std::default_delete<char[]>());
+        aac_sequence_header_szie_ = rtmp_msg.length;
+        aac_sequence_header_.reset(new char[rtmp_msg.length], std::default_delete<char[]>());
         memcpy(aac_sequence_header_.get(), rtmp_msg.playload.get(), aac_sequence_header_szie_);
 
         //TODO session来设置aac序列头
@@ -257,7 +257,7 @@ bool RtmpConnection::HandleAudio(RtmpMessage& rtmp_msg)
     }
 
     //TODO session 发送音频数据；
-    session->SendMediaData(type, rtmp_msg._timestamp, rtmp_msg.playload, rtmp_msg.lenght);
+    session->SendMediaData(type, rtmp_msg._timestamp, rtmp_msg.playload, rtmp_msg.length);
     return true;
 }
 
@@ -282,8 +282,8 @@ bool RtmpConnection::HandleVideo(RtmpMessage& rtmp_msg)
 
     if (frame_type == 1 && code_id == RTMP_CODEC_ID_H264 && playload[1] == 0)  //我们更新264序列头
     {
-        avc_sequence_header_size_ = rtmp_msg.lenght;
-        avc_sequence_header_.reset(new char[rtmp_msg.lenght], std::default_delete<char[]>());
+        avc_sequence_header_size_ = rtmp_msg.length;
+        avc_sequence_header_.reset(new char[rtmp_msg.length], std::default_delete<char[]>());
         memcpy(avc_sequence_header_.get(), rtmp_msg.playload.get(), avc_sequence_header_size_);
 
         //TODO session来设置avc序列头
@@ -292,7 +292,7 @@ bool RtmpConnection::HandleVideo(RtmpMessage& rtmp_msg)
     }
 
     //TODO session 发送视频数据；
-    session->SendMediaData(type, rtmp_msg._timestamp, rtmp_msg.playload, rtmp_msg.lenght);
+    session->SendMediaData(type, rtmp_msg._timestamp, rtmp_msg.playload, rtmp_msg.length);
     return true;
 }
 
@@ -540,7 +540,7 @@ void RtmpConnection::SetPeerBandWidth()
     RtmpMessage rtmp_msg;
     rtmp_msg.type_id = RTMP_BANDWIDTH_SIZE;
     rtmp_msg.playload = data;
-    rtmp_msg.lenght = 5;
+    rtmp_msg.length = 5;
     SendRtmpChunks(RTMP_CHUNK_CONTROL_ID, rtmp_msg);
 }
 
@@ -552,7 +552,7 @@ void RtmpConnection::SendAcknowlegement()
     RtmpMessage rtmp_msg;
     rtmp_msg.type_id = RTMP_ACK_SIZE;
     rtmp_msg.playload = data;
-    rtmp_msg.lenght = 4;
+    rtmp_msg.length = 4;
     SendRtmpChunks(RTMP_CHUNK_CONTROL_ID, rtmp_msg);
 }
 
@@ -564,7 +564,7 @@ void RtmpConnection::SetChunkSize()
     RtmpMessage rtmp_msg;
     rtmp_msg.type_id = RTMP_SET_CHUNK_SIZE;
     rtmp_msg.playload = data;
-    rtmp_msg.lenght = 4;
+    rtmp_msg.length = 4;
     SendRtmpChunks(RTMP_CHUNK_CONTROL_ID, rtmp_msg);
 }
 
@@ -582,7 +582,7 @@ bool RtmpConnection::SendInvokeMessage(uint32_t csid,
     rtmp_msg.timestamp = 0;
     rtmp_msg.stream_id = stream_id_;
     rtmp_msg.playload = playload;
-    rtmp_msg.lenght = playload_size;
+    rtmp_msg.length = playload_size;
     SendRtmpChunks(csid, rtmp_msg);
     return true;
 }
@@ -601,7 +601,7 @@ bool RtmpConnection::SendNotifyMessage(uint32_t csid,
     rtmp_msg.timestamp = 0;
     rtmp_msg.stream_id = stream_id_;
     rtmp_msg.playload = playload;
-    rtmp_msg.lenght = playload_size;
+    rtmp_msg.length = playload_size;
     SendRtmpChunks(csid, rtmp_msg);
     return true;
 }
@@ -615,7 +615,7 @@ bool RtmpConnection::IsKeyFrame(std::shared_ptr<char> data, uint32_t size)
 
 void RtmpConnection::SendRtmpChunks(uint32_t csid, RtmpMessage& rtmp_msg)
 {
-    uint32_t capacity = rtmp_msg.lenght + rtmp_msg.lenght / max_chunk_size_ * 5 + 1024;
+    uint32_t capacity = rtmp_msg.length + rtmp_msg.length / max_chunk_size_ * 5 + 1024;
     std::shared_ptr<char> buffer(new char[capacity], std::default_delete<char[]>());
     int size = rtmp_chunk_->CreateChunk(csid, rtmp_msg, buffer.get(), capacity);
     if (size > 0)
@@ -693,7 +693,7 @@ bool RtmpConnection::SendMediaData(uint8_t type,
     rtmp_msg._timestamp = timestamp;
     rtmp_msg.stream_id = stream_id_;
     rtmp_msg.playload = playload;
-    rtmp_msg.lenght = playload_size;
+    rtmp_msg.length = playload_size;
 
     //还有msg类型
     if (type == RTMP_VIDEO || type == RTMP_AVC_SEQUENCE_HEADER)
