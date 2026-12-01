@@ -1,4 +1,5 @@
 #include "BufferReader.h"
+#include <cerrno>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -20,7 +21,8 @@ int BufferReader::Read(int fd)
         uint32_t bufferReadSize = buffer_.size();
         if (bufferReadSize > MAX_BUFFER_SIZE)
         {
-            return 0;
+            errno = ENOBUFS;
+            return -1;
         }
         buffer_.resize(bufferReadSize + MAX_BYTES_PER_READ);
     }

@@ -1,5 +1,6 @@
 #include "RtmpChunk.h"
 #include <string.h>
+#include <limits>
 
 int RtmpChunk::stream_id_ = 0;
 
@@ -54,31 +55,45 @@ int RtmpChunk::Parse(BufferReader& in_buffer, RtmpMessage& out_rtmp_msg)
 
 int RtmpChunk::CreateChunk(uint32_t csid, RtmpMessage& in_msg, char* buf, uint32_t buf_size)
 {
-    uint32_t buf_offset = 0, playload_offset = 0;
-    uint32_t capacity = in_msg.lenght + in_msg.lenght / out_chunk_size_ * 5;
-    if (buf_size < capacity)
+    const uint32_t chunkSize{this->out_chunk_size_};
+    if (chunkSize == 0)
     {
         return -1;
     }
 
-    buf_offset += CreateBasicHeader(0, csid, buf + buf_offset);
-    buf_offset += CreateMessageHeader(0, in_msg, buf + buf_offset);
-    if (in_msg._timestamp >= 0xffffff)
+    char basicHeader[3]{};
+    const auto basicHeaderSize{static_cast<uint32_t>(this->CreateBasicHeader(0, csid, basicHeader))};
+    const bool hasExtendedTimestamp{in_msg._timestamp >= 0xffffff};
+    const uint64_t chunkHeaderSize{basicHeaderSize + (hasExtendedTimestamp ? 4U : 0U)};
+    const uint64_t payloadSize{in_msg.lenght};
+    const uint64_t continuationCount{payloadSize == 0 ? 0 : (payloadSize - 1) / chunkSize};
+    const uint64_t capacity{payloadSize + this->KChunkMessageHeaderLenght[0] +
+                            (continuationCount + 1) * chunkHeaderSize};
+    if (capacity > buf_size || capacity > static_cast<uint64_t>((std::numeric_limits<int>::max)()))
+    {
+        return -1;
+    }
+
+    memcpy(buf, basicHeader, basicHeaderSize);
+    uint32_t buf_offset{basicHeaderSize};
+    uint32_t playload_offset{};
+    buf_offset += this->CreateMessageHeader(0, in_msg, buf + buf_offset);
+    if (hasExtendedTimestamp)
     {
         WriteUint32BE((char*)buf + buf_offset, (uint32_t)in_msg.extend_timestamp);
         buf_offset += 4;
     }
     while (in_msg.lenght > 0)
     {
-        if (in_msg.lenght > out_chunk_size_)
+        if (in_msg.lenght > chunkSize)
         {
-            memcpy(buf + buf_offset, in_msg.playload.get() + playload_offset, out_chunk_size_);
-            playload_offset += out_chunk_size_;
-            buf_offset += out_chunk_size_;
-            in_msg.lenght -= out_chunk_size_;
+            memcpy(buf + buf_offset, in_msg.playload.get() + playload_offset, chunkSize);
+            playload_offset += chunkSize;
+            buf_offset += chunkSize;
+            in_msg.lenght -= chunkSize;
 
-            buf_offset += CreateBasicHeader(3, csid, buf + buf_offset);
-            if (in_msg._timestamp >= 0xffffff)
+            buf_offset += this->CreateBasicHeader(3, csid, buf + buf_offset);
+            if (hasExtendedTimestamp)
             {
                 WriteUint32BE(buf + buf_offset, (uint32_t)in_msg.extend_timestamp);
                 buf_offset += 4;
@@ -93,7 +108,7 @@ int RtmpChunk::CreateChunk(uint32_t csid, RtmpMessage& in_msg, char* buf, uint32
         }
     }
 
-    return buf_offset;
+    return static_cast<int>(buf_offset);
 }
 
 int RtmpChunk::ParseChunkHeader(BufferReader& buffer)

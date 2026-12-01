@@ -46,12 +46,16 @@ void TcpServer::Stop()
 {
     if (is_stared_)
     {
-        for (auto iter : connects_)
+        this->acceptor_->Close();
+        decltype(this->connects_) connections{};
         {
-            iter.second->DisConnect();
+            const std::lock_guard<std::mutex> lock{this->m_connectionsMutex};
+            connections.swap(this->connects_);
         }
-
-        acceptor_->Close();
+        for (auto const& entry : connections)
+        {
+            entry.second->DisConnect();
+        }
         is_stared_ = false;
     }
 }
@@ -63,10 +67,12 @@ TcpConnection::Ptr TcpServer::OnConnect(int fd)
 
 void TcpServer::AddConnection(int fd, TcpConnection::Ptr conn)
 {
-    connects_.emplace(fd, conn);
+    const std::lock_guard<std::mutex> lock{this->m_connectionsMutex};
+    this->connects_.emplace(fd, conn);
 }
 
 void TcpServer::RemoveConnection(int fd)
 {
-    connects_.erase(fd);
+    const std::lock_guard<std::mutex> lock{this->m_connectionsMutex};
+    this->connects_.erase(fd);
 }

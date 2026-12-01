@@ -37,7 +37,7 @@ ORMManager* ORMManager::GetInstance()
     return instance_.get();
 }
 
-void ORMManager::UserRegister(char const* name,
+bool ORMManager::UserRegister(char const* name,
                               char const* acount,
                               char const* password,
                               char const* usercode,
@@ -60,7 +60,7 @@ void ORMManager::UserDestroy(char const* usercode)
     return deleteClientByUsercode(usercode);
 }
 
-void ORMManager::insertClient(char const* name,
+bool ORMManager::insertClient(char const* name,
                               char const* acount,
                               char const* password,
                               char const* usercode,
@@ -85,12 +85,10 @@ void ORMManager::insertClient(char const* name,
     {
         //大于0失败
         printf("Insert failed: %s\n", mysql_error(&mysql_));
-        return;
+        return false;
     }
-    else
-    {
-        printf("Insert successful\n");
-    }
+    printf("Insert successful\n");
+    return true;
 }
 
 bool ORMManager::updateClient(std::string const& _usercode, long _recentlyLogin)

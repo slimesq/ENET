@@ -98,7 +98,8 @@
 连接读就绪
   → 加锁，检查 is_closed_
   → BufferReader::Read(fd)，尝试一次 recv
-  → 若返回负数，调用 Close 并返回
+  → 若返回 0，调用 Close 并返回
+  → 若返回负数，暂时错误直接返回，其他错误调用 Close 后返回
   → 离开这段锁的作用域
   → 调用业务 readCb_(连接, 接收缓冲)
   → 若业务回调返回 false，重新加锁并调用 Close
@@ -170,12 +171,12 @@ reader 和 writer 先保持不变，再把新数据接到 writer 位置
 | 情况 | 应区分的含义 | 当前实现 |
 | --- | --- | --- |
 | 实际 `recv` 返回正数 | 收到字节 | 推进 writer，再进入业务回调 |
-| 实际 `recv` 返回 0 | TCP 接收方向 EOF | `HandleRead` 没有专门关闭分支，仍可能进入业务回调 |
-| `recv` 返回 -1，`errno=EAGAIN/EWOULDBLOCK` | 当前暂时不可读 | `HandleRead` 把负数一律交给 `Close` |
-| `recv` 返回 -1，`errno=EINTR` | 本次读取被信号中断 | 同样没有单独区分 |
+| 实际 `recv` 返回 0 | TCP 接收方向 EOF | `HandleRead` 进入 `Close`，不再调用本次业务读取回调 |
+| `recv` 返回 -1，`errno=EAGAIN/EWOULDBLOCK` | 当前暂时不可读 | 保留连接和已有缓冲数据，本次直接返回 |
+| `recv` 返回 -1，`errno=EINTR` | 本次读取被信号中断 | 同样保留连接，本次直接返回，后续事件再尝试 |
 | 其他负数错误 | 需要按错误处理连接 | 当前进入 `Close` |
 
-`BufferReader::Read()` 的容量保护分支也会直接返回 0，而且没有调用 `recv`。因此，封装返回 0 不能无条件解释为网络 EOF。
+`BufferReader::Read()` 的容量保护分支不调用 `recv`，而是设置 `errno=ENOBUFS` 并返回 -1，由连接按错误关闭。它与 `recv()==0` 的 EOF 已分别处理。关闭不会再调用业务读取回调，也不保证用户态尚未消费的字节会得到处理。
 
 上限检查使用的是扩容前的 `buffer_.size() > MAX_BUFFER_SIZE`，之后才增加大小；它不是对新大小的严格上限检查。本阶段先解释这些分支，完整错误恢复和关闭时序留后续检查。
 
@@ -243,7 +244,7 @@ this->Send((char const*)&reply_body, reply_body.len);
 默认从 `writeIndex=0` 开始。实际发送参数是：
 
 ```cpp
-::send(sockfd, pkt.data.get() + pkt.writeIndex, pkt.size - pkt.writeIndex, 0);
+::send(sockfd, pkt.data.get() + pkt.writeIndex, pkt.size - pkt.writeIndex, MSG_NOSIGNAL);
 ```
 
 - 返回正数时，`writeIndex` 增加该数值。
@@ -286,13 +287,13 @@ this->Send((char const*)&reply_body, reply_body.len);
 
 ### 5.4 返回 0 为什么不能单独解释
 
-当前 `BufferWriter::Send()` 将 `EINTR/EAGAIN` 转成 0；完整排空队列后，再次检查到队列为空时也返回 0。它的返回值不是本次累计发送字节数。
+当前 `BufferWriter::Send()` 将 `EINTR/EAGAIN/EWOULDBLOCK` 转成 0；完整排空队列后，再次检查到队列为空时也返回 0。它的返回值不是本次累计发送字节数。
 
 因此，上表最后一行虽然返回 0，底层本次实际接受了 5 字节；而前一行返回 0 时队列仍有 5 字节。`HandleWrite()` 必须结合 `IsEmpty()` 判断后续是否还需写关注。
 
 若底层错误通过负返回值传回，`HandleWrite()` 会调用 `Close()`。变量 `connection` 由 `weak_from_this().lock()` 取得，在断开回调移除服务器的持有后仍保留已由 `shared_ptr` 管理的连接。返回时 `unique_lock` 先析构并释放连接锁，再释放这份临时强引用。
 
-另需区分 `SIGPIPE`。当前 `send(..., 0)` 未设置 `MSG_NOSIGNAL`。若进程未另行处理该信号，某些发送失败可能直接使进程终止，见 [send(2)](https://man7.org/linux/man-pages/man2/send.2.html)。本阶段不增加信号实验。
+当前发送设置 `MSG_NOSIGNAL`，抑制这次调用因对端关闭而产生的 `SIGPIPE`；相应发送错误仍通过返回值和 `errno` 交给上述关闭路径，见 [send(2)](https://man7.org/linux/man-pages/man2/send.2.html)。该标志不表示发送成功，也不改变部分发送的处理。
 
 ## 6. 谁来继续写，谁来限制生产
 

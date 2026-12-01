@@ -10,7 +10,6 @@ TaskScheduler::~TaskScheduler()
 
 void TaskScheduler::Start()
 {
-    is_shutdown_ = false;
     while (!is_shutdown_)
     {
         //处理定时事件

@@ -14,10 +14,7 @@ SigConnection::SigConnection(TaskScheduler* scheduler, int socket)
     this->SetCloseCallback([this](std::shared_ptr<TcpConnection> conn) { this->DisConnected(); });
 }
 
-SigConnection::~SigConnection()
-{
-    Clear();
-}
+SigConnection::~SigConnection() = default;
 
 void SigConnection::DisConnected()
 {
@@ -48,6 +45,8 @@ void SigConnection::RmoveCustom(std::string const& code)
     if (objectes_.empty())
     {
         state_ = IDLE;  //说明当前没有控制端，自己也不是控制端
+        this->conn_.reset();
+        this->streamAddres_.clear();
     }
 }
 
@@ -106,8 +105,13 @@ void SigConnection::HandleMessage(BufferReader& buffer)
 
 void SigConnection::Clear()
 {
+    if (this->state_ == CLOSE)
+    {
+        return;
+    }
     state_ = CLOSE;
     conn_ = nullptr;
+    this->streamAddres_.clear();
     DeleteStream_body body;  //需要通知所有关心者这个删除流通知
     for (auto iter : objectes_)
     {
@@ -118,9 +122,9 @@ void SigConnection::Clear()
             if (ctrCon)
             {
                 ctrCon->RmoveCustom(code_);
+                body.SetStreamCount(ctrCon->objectes_.size());
+                ctrCon->Send((char const*)&body, body.len);
             }
-            body.SetStreamCount(ctrCon->objectes_.size());
-            con->Send((char const*)&body, body.len);
         }
     }
     objectes_.clear();
@@ -251,6 +255,7 @@ void SigConnection::DoObtainStream(packet_head const* data)
                     this->state_ = PULLER;
                     this->AddCustom(code);
                     con->AddCustom(code_);
+                    this->conn_ = conn;
                     //在推流 流已经存在，就不需要重新创建流，我们只需要播放流；
                     PlayStream_body play_body;
                     play_body.SetCode(SUCCESSFUL);
@@ -274,45 +279,30 @@ void SigConnection::DoCreateStream(packet_head const* data)
 {
     PlayStream_body body;
     CreateStreamReply_body* reply = (CreateStreamReply_body*)data;
-    printf("body size: %d,streamaddr: %s\n", reply->len, reply->GetstreamAddres().c_str());
-    streamAddres_ = reply->GetstreamAddres();
-    //判断所有连接的状态 ,如果连接器状态十空闲，我们就去回应
-    for (auto idefy : objectes_)
+    auto const streamAddr{reply->result == SUCCESSFUL ? reply->GetstreamAddres() : std::string{}};
+    auto const subscribers{this->objectes_};
+    for (auto const& idefy : subscribers)
     {
-        TcpConnection::Ptr conn = ConnectionManager::GetInstance()->QueryConn(idefy);
-        if (!conn)
+        auto const con{std::dynamic_pointer_cast<SigConnection>(
+            ConnectionManager::GetInstance()->QueryConn(idefy))};
+        if (!con || con->state_ != PULLER || con->conn_.get() != this)
         {
             this->RmoveCustom(idefy);
             continue;
         }
-        auto con = std::dynamic_pointer_cast<SigConnection>(conn);
-        if (streamAddres_.empty())  //流地址异常
+        if (streamAddr.empty())
         {
-            printf("流地址异常\n");
-            con->state_ = IDLE;
+            con->RmoveCustom(this->code_);
+            this->RmoveCustom(idefy);
             body.SetCode(ERROR);
-            con->Send((char const*)&body, body.len);
-            continue;
         }
-        switch (con->GetRoleState())
+        else
         {
-            case NONE:
-            case IDLE:
-            case CLOSE:
-            case PUSHER:
-                body.SetCode(ERROR);
-                this->RmoveCustom(con->GetCode());
-                con->Send((char const*)&body, body.len);
-                break;
-            case PULLER:
-                this->state_ = PUSHER;
-                body.SetCode(SUCCESSFUL);
-                body.SetstreamAddres(streamAddres_);
-                printf("streamadder: %s\n", streamAddres_.c_str());
-                conn->Send((char const*)&body, body.len);
-                break;
-            default:
-                break;
+            this->state_ = PUSHER;
+            this->streamAddres_ = streamAddr;
+            body.SetCode(SUCCESSFUL);
+            body.SetstreamAddres(streamAddr);
         }
+        con->Send((char const*)&body, body.len);
     }
 }

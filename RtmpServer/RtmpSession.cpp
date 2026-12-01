@@ -28,8 +28,9 @@ void RtmpSession::AddSink(std::shared_ptr<RtmpSink> sink)
 void RtmpSession::RemoveSink(std::shared_ptr<RtmpSink> sink)
 {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (sink->IsPublisher())
+    if (this->publisher_.lock() == sink)
     {
+        this->publisher_.reset();
         avc_sequence_header_ = nullptr;
         aac_sequence_header_ = nullptr;
         avc_sequence_header_size_ = 0;

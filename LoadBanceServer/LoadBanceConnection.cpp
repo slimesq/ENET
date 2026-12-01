@@ -45,8 +45,8 @@ bool LoadBanceConnection::IsTimeout(uint64_t timestamp)  //true就是超时
         std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count();
 
     //计算差值
-    uint64_t time = nowTimestamp - timestamp;  //系统时间不对，应该是创建linux系统系统时时间没有设好
-    return abs(time) > TIMEOUT;
+    auto const current{static_cast<uint64_t>(nowTimestamp)};
+    return (current < timestamp ? timestamp - current : current - timestamp) > TIMEOUT;
 }
 
 void LoadBanceConnection::HandleMessage(BufferReader& buffer)

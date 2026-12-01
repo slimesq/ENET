@@ -1,6 +1,7 @@
 #ifndef _TCPSERVER_H_
 #define _TCPSERVER_H_
 #include <memory>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include "TcpConnection.h"
@@ -35,6 +36,7 @@ private:
     std::string ip_;
     std::unique_ptr<Acceptor> acceptor_;
     bool is_stared_ = false;
+    std::mutex m_connectionsMutex;
     std::unordered_map<int, TcpConnection::Ptr> connects_;
 };
 #endif

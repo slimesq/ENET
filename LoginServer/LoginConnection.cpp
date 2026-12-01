@@ -64,8 +64,8 @@ bool LoginConnection::IsTimeout(uint64_t timestamp)  //true就是超时
         std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count();
 
     //计算差值
-    int64_t time = nowTimestamp - timestamp;
-    return abs(time) > TIMEOUT;
+    auto const current{static_cast<uint64_t>(nowTimestamp)};
+    return (current < timestamp ? timestamp - current : current - timestamp) > TIMEOUT;
 }
 
 void LoginConnection::HandleRegister(packet_head const* data)
@@ -82,15 +82,16 @@ void LoginConnection::HandleRegister(packet_head const* data)
     {
         std::string code = login->GetCode();
         //通过数据库来查询code是否存在
-        auto const online{ORMManager::GetInstance()->UserLogin(code.c_str())};
+        auto* const orm{ORMManager::GetInstance()};
+        auto const online{orm->UserLogin(code.c_str())};
         if (!online.has_value())  //未注册
         {
-            ORMManager::GetInstance()->UserRegister(login->GetName().c_str(),
+            auto const registered{orm->UserRegister(login->GetName().c_str(),
                                                     login->GetCount().c_str(),
                                                     login->GetPasswd().c_str(),
-                                                    login->GetCode().c_str(),
-                                                    "172.21.205.121");
-            reply.resultCode = S_OK;
+                                                    code.c_str(),
+                                                    "172.21.205.121")};
+            reply.resultCode = registered ? S_OK : SERVER_ERROR;
         }
         else
         {

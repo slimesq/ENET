@@ -18,6 +18,7 @@ package "构建与示例" #F1F5F9 {
 
 package "TCP 服务与套接字" #EDF5FF {
     class "TcpServer\n<size:11>TcpServer.h / TcpServer.cpp</size>" as TcpServer {
+        - m_connectionsMutex: mutex
         + Start(ip, port): bool
         + Stop(): void
         + GetIPAddres(): string

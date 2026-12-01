@@ -246,7 +246,7 @@ String("play"), Number(0), Null, String("demo")
 
 在 Linux／WSL 终端的仓库根目录运行。这个驱动调用现有 AMF 编解码器和 Chunk 编码器，不启动服务、不准备媒体文件。
 
-样例使用宽裕的 1024 字节输出数组，避免依赖当前 Chunk 容量预估的正确性。输出已在 Linux x86 小端主机上核对；协议字段仍按前文规定的字节序编码。
+`CreateChunk()` 先计算负载、首块的 11 字节 Message Header，以及每块的 Basic Header 和所需的扩展时间戳。负载为空时仍写首块头。若输出容量不足、结果超出返回值 `int` 的范围，或出站 Chunk Size 为 0，函数在写入输出缓冲区前返回 `-1`。
 
 ```sh
 sampleDir="$(mktemp -d)"
@@ -290,10 +290,17 @@ int main()
     std::fill_n(message.playload.get(), 300, 'x');
 
     RtmpChunk chunk{};
-    std::array<char, 1024> bytes{};
+    std::array<char, 314> bytes{};
+    const int tooSmall{chunk.CreateChunk(3, message, bytes.data(), bytes.size() - 1)};
+    std::printf("short_buffer=%d remaining_length=%u\n", tooSmall, message.lenght);
+    if (tooSmall != -1 || message.lenght != 300)
+    {
+        return 1;
+    }
+
     const int encoded{chunk.CreateChunk(3, message, bytes.data(), bytes.size())};
     std::printf("chunk_bytes=%d remaining_length=%u\n", encoded, message.lenght);
-    if (encoded != 314)
+    if (encoded != 314 || message.lenght != 0)
     {
         return 1;
     }
@@ -314,6 +321,7 @@ CPP
 ```text
 02 00 04 70 6C 61 79 00 3F F0 00 00 00 00 00 00
 values=play,1.0 used=7+9
+short_buffer=-1 remaining_length=300
 chunk_bytes=314 remaining_length=0
 03 00 00 00 00 01 2C 14 01 00 00 00
 continuation=C3,C3
@@ -447,15 +455,14 @@ OpenUrl：建 TCP 连接，启动握手
 | 位置 | 当前情况与影响 |
 | --- | --- |
 | 握手 | S2 直接复制 C1，客户端 C2 直接复制 S1，未完整校验回显；输出容量形参也没有实际检查 |
-| Chunk 编码容量 | 本例内部估算只有 310 字节，实际需要 314；不能把现有容量预检查当作写入安全保证 |
 | 扩展 CSID | 解析变量使用 `uint8_t`，较大 ID 会截断，三字节计算也有问题；固定 CSID=3 不覆盖这部分 |
 | 时间戳与继承 | `Clear()` 清部分时间字段、保留累计时间；扩展头重试还会提前修改上下文，不能从零时间戳续块样例推广到所有 fmt 继承 |
-| 块大小输入 | `RtmpChunk::SetInChunkSize/SetOutChunkSize` 直接赋值，0 等非法值没有完整防护，会影响除法、取模和推进；外层 `Rtmp::SetChunkSize()` 则有 `0 < size <= 60000` 检查 |
+| 块大小输入 | `CreateChunk()` 会拒绝出站 Chunk Size 为 0，入站解析仍依赖调用方给出有效大小。外层 `Rtmp::SetChunkSize()` 有 `0 < size <= 60000` 检查 |
 | AMF 解码 | 只保存部分基础类型，错误与截断处理不完整；正的消费计数不能证明参数有效 |
 
 AMF 解码器会在默认分支跳过单字节 Null，但没有把它保留成独立值；枚举列出更多类型，也不代表已完整实现。`decode()` 没有将内部错误可靠地作为负数传出，`HandleInvoke` 中的 `bytes_used < 0` 检查不能覆盖所有失败。
 
-本阶段的固定样例只验证所涉及的编码与分块路径。扩展 CSID、时间戳继承、截断与容量只在实际遇到兼容性疑问时深入，不增加一轮必须完成的故障实验。
+本阶段的固定样例只验证所涉及的编码与分块路径。扩展 CSID、时间戳继承与截断只在实际遇到兼容性疑问时深入，不增加一轮必须完成的故障实验。
 
 ## 10. 练习、自查与进入下一阶段
 

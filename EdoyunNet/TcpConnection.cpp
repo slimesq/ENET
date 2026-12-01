@@ -1,4 +1,5 @@
 #include "TcpConnection.h"
+#include <cerrno>
 #include <unistd.h>
 #include "Channel.h"
 
@@ -83,7 +84,11 @@ void TcpConnection::HandleRead()
             return;
         }
         int ret = read_buffer_->Read(channel_->GetSocket());
-        if (ret < 0)
+        if (ret < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))
+        {
+            return;
+        }
+        if (ret <= 0)
         {
             this->Close();
             return;

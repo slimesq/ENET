@@ -2,6 +2,7 @@
 #include <sys/epoll.h>
 #include <errno.h>
 #include <iostream>
+#include <unistd.h>
 
 EpollTaskScheduler::EpollTaskScheduler(int id) : TaskScheduler(id)
 {
@@ -11,6 +12,10 @@ EpollTaskScheduler::EpollTaskScheduler(int id) : TaskScheduler(id)
 
 EpollTaskScheduler::~EpollTaskScheduler()
 {
+    if (this->epollfd_ >= 0)
+    {
+        ::close(this->epollfd_);
+    }
 }
 
 void EpollTaskScheduler::UpdateChannel(ChannelPtr _channel)

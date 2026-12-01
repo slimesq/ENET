@@ -50,10 +50,10 @@ package "数据库访问" #ECF9F5 {
         {static} - instance_: unique_ptr<ORMManager>
         - mysql_: MYSQL
         {static} + GetInstance(): ORMManager*
-        + UserRegister(...): void
+        + UserRegister(...): bool
         + UserLogin(usercode): std::optional<bool>
         + UserDestroy(usercode): void
-        + insertClient(...): void
+        + insertClient(...): bool
         + updateClient(usercode: std::string const&, recentlyLogin: long): bool
         # selectClientByUsercode(usercode): std::optional<bool>
         # deleteClientByUsercode(usercode): void
@@ -204,7 +204,7 @@ legend bottom left
   **启动** main 创建 EventLoop(1)，再创建 LoginServer 并调用继承的 TcpServer::Start。
   **接入** OnConnect 经 GetTaskSchduler 选择调度器并创建 LoginConnection。构造函数设置读回调，TcpServer 设置断开回调并登记连接后，由 StartEvents() 注册读事件。
   **报文** OnRead 循环调用 HandleMessage；完整报文按 Cmd 分派，不完整报文保留在 BufferReader。
-  **注册** HandleRegister → IsTimeout（60 秒）→ UserLogin 查询 code → UserRegister → insertClient → Send RegisterResult。
+  **注册** HandleRegister → IsTimeout（60 秒）→ UserLogin 查询 code → UserRegister → insertClient → 按插入结果回复。
   **登录** HandleLogin → IsTimeout → UserLogin → 按 optional<bool> 判断是否找到用户及是否在线 → updateClient 更新离线用户 → Send LoginResult。
   更新成功时填写 S_OK 和信令服务地址，更新失败时返回 SERVER_ERROR。失败应答的 IP 为空字符串，端口为 0。
   **注销** HandleDestory → UserDestroy → deleteClientByUsercode；数据库操作为删除 clients 中的记录。

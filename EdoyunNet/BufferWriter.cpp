@@ -49,10 +49,13 @@ int BufferWriter::Send(int sockfd)
     {
         Packet& pkt{this->buffer_.front()};
         int const ret{static_cast<int>(
-            ::send(sockfd, pkt.data.get() + pkt.writeIndex, pkt.size - pkt.writeIndex, 0))};
+            ::send(sockfd, pkt.data.get() + pkt.writeIndex, pkt.size - pkt.writeIndex,
+                   MSG_NOSIGNAL))};
         if (ret <= 0)
         {
-            return ret < 0 && (errno == EINTR || errno == EAGAIN) ? 0 : ret;
+            return ret < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)
+                       ? 0
+                       : ret;
         }
 
         pkt.writeIndex += ret;
