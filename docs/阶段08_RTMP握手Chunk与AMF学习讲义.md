@@ -102,7 +102,7 @@ C 表示客户端发送，S 表示服务端发送。这是本项目采用的发�
 | C1 / S1 | 1536 字节 | 4 字节时间、4 字节零、1528 字节随机区 |
 | C2 / S2 | 1536 字节 | 时间、接收时刻及对方随机区的回显信息 |
 
-握手时间字段以毫秒表达，与阶段六请求中的 Unix 秒时间戳用途不同。握手段也不使用后文的 Basic Header 或 Message Header。
+RTMP 握手的时间字段以毫秒表达，与阶段六请求中的 Unix 秒用途不同。当前项目生成 C1、S1 时先将整段清零，再填写随机区，所以它们的时间字段实际为 0。握手段没有后文的 Basic Header 或 Message Header。
 
 先理解版本与回显的作用即可，不需要学习复杂握手或另写握手算法。当前 `RtmpHandshake` 是简化实现，具体校验边界在第九节说明。
 
@@ -371,7 +371,7 @@ continuation=C3,C3
 - 0：当前没有推进，输入可能为空，也可能不足以解析当前头或块体。
 - 负数：解析错误。
 
-整条消息是否完成，另看输出 `RtmpMessage::IsCompleted()`。`HandleChunk()` 在有推进时继续调用，返回 0 时退出本轮等待更多数据；这与阶段二信令解析器的原地循环问题不同。
+整条消息是否完成，另看输出 `RtmpMessage::IsCompleted()`。`HandleChunk()` 以 `Parse()` 返回 0 为本轮的等待条件。阶段七信令循环也会在没有推进时返回，但它通过比较解析前后的可读量判断。
 
 ### 7.3 对照同一组 314 字节输入
 
@@ -426,7 +426,7 @@ OnRead
 
 `HandleInvoke()` 先解码命令名，再根据 Message Stream ID 决定分支。后续字段解析会取得流名，所以“命令名解析成功”不等于全部参数已经正确。
 
-当前流 ID 来自 `RtmpChunk::GetStreamId()` 的静态计数，不能把它写死为 1。本讲分块样例中的 1 是手动选择的固定值。
+每次构造 `RtmpChunk` 都会递增类的静态计数。服务端处理 `createStream` 时，用 `GetStreamId()` 读取此刻的计数，把它保存为连接的 `stream_id_` 并回复。本讲分块样例中的 1 是手动选择的固定值。
 
 `connect` 中的控制回复顺序是：Window Acknowledgement Size、Set Peer Bandwidth、Set Chunk Size，然后 `_result`。函数 `SendAcknowlegement()` 实际发送 type 5 的窗口大小，不是 type 3 的累计字节 ACK。
 
@@ -436,7 +436,7 @@ OnRead
 
 ```text
 OpenUrl：建 TCP 连接，启动握手
-  → 握手完成后发送 connect
+  → 握手完成后发送 Set Chunk Size，再发送 connect
   → 收到连接结果，发送 createStream
   → 取得返回的流 ID，发送 publish
   → 收到 NetStream.Publish.Start，设置 is_publishing_

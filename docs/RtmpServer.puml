@@ -308,7 +308,7 @@ legend bottom left
   **播放输出**  新播放器尝试先发送 Session 缓存的序列头，再发送媒体；RtmpConnection::SendMediaData 维护 is_playing_ 与 has_key_frame，组装消息后发送 Chunk。此目录转发编码数据，不进行音视频编解码。
   **清理**  OnClose 或当前代码匹配的 DeleteStream → HandleDeleteStream → 连接调度器的 1 毫秒一次性任务 RemoveSink；服务的 3000 毫秒重复任务清理 GetClients()==0 的 Session。
   **当前边界**  DeleteStream 为源码实际大小写；ConnectionState 的 START_CONNECT / START_CREATE_STREAM / START_DELETE_STREAM 仅声明，实际初始化 HANDSHAKE 并切换 START_PUBLISH / START_PLAY。
-  **当前边界**  Session 不缓存 AmfObjects；RtmpConnection::SendMetaData 当前读取自身 meta_data_，未使用传入 metaData。RemoveSink 不重置 publisher_，清流也不重置 state_；图示调用不等于这些边界已修复。
+  **当前边界**  Session 不缓存 AmfObjects；RtmpConnection::SendMetaData 当前读取自身 meta_data_。RemoveSink 移除当前发布者时会重置 publisher_ 并清空会话配置，HandleDeleteStream 保留连接的 state_。
   **别名**  RtmpSession::Ptr＝shared_ptr<RtmpSession>；RtmpServer::EventCallback＝function<void(string type, string streampath)>。RtmpConnection 的 shared_from_this 来自外部 TcpConnection 基类。
   覆盖 RtmpServer 的全部 17 个文件：7 个 .cpp、9 个 .h、1 个 CMakeLists.txt，无子目录；列出 9 个类、3 个 struct、5 个 enum，并补充 AmfObjects 别名与 RTMP 常量组。
   类框保留真实函数名及关键成员；构造／析构、完整参数类型和完整分支留在源码中。浅灰包中的 EdoyunNet 类型不计入本目录覆盖数。

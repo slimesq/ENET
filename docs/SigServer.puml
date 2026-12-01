@@ -219,8 +219,8 @@ legend bottom center
     **信令处理路径**
     TcpServer 接受连接 → SigServer::OnConnect() 创建 SigConnection → TcpServer 设置断开回调并登记连接 → StartEvents() 注册读事件。
     读事件 → OnRead() → HandleMessage()。
-    JOIN 登记识别码；OBTAINSTREAM 查目标，转发创建流请求或返回已有流地址。
-    CREATESTREAM 收到流地址后通知拉流方 PLAYSTREAM。
+    JOIN 登记识别码。OBTAINSTREAM 查目标，受理后保存 conn_，再通知建流或返回已有流地址。
+    CREATESTREAM 应答成功且地址非空时通知拉流方播放；失败时解除关联并通知拉流方。
     PULLER 已持有 conn_ 时，转发鼠标／键盘消息。
     忙碌连接收到 DELETESTREAM，或连接关闭时，清理对端关系。
     PlayStreamReplay_body 在协议头中定义，当前服务端分发未使用。
