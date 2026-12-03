@@ -40,7 +40,7 @@ void RtmpServer::SetEventCallback(EventCallback const& cb)
     event_callbacks_.push_back(cb);
 }
 
-void RtmpServer::AddSesion(std::string stream_path)
+void RtmpServer::AddSession(std::string stream_path)
 {
     std::lock_guard<std::mutex> lock(mutex_);
     if (rtmp_sessions_.find(stream_path) == rtmp_sessions_.end())
@@ -84,5 +84,5 @@ void RtmpServer::NotifyEvent(std::string type, std::string stream_path)
 TcpConnection::Ptr RtmpServer::OnConnect(int socket)
 {
     return std::make_shared<RtmpConnection>(
-        shared_from_this(), loop_->GetTaskSchduler().get(), socket);
+        shared_from_this(), loop_->GetTaskScheduler().get(), socket);
 }

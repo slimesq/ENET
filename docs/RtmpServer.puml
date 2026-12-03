@@ -35,7 +35,7 @@ package "RTMP 服务与媒体会话" #EDF5FF {
         {static} + Create(eventloop): shared_ptr<RtmpServer>
         + SetEventCallback(cb): void
         - OnConnect(socket): TcpConnection::Ptr
-        - AddSesion(stream_path): void
+        - AddSession(stream_path): void
         - GetSession(stream_path): RtmpSession::Ptr
         - HasPublisher(stream_path): bool
         - NotifyEvent(type, stream_path): void
@@ -56,7 +56,7 @@ package "RTMP 服务与媒体会话" #EDF5FF {
 
     abstract class "RtmpSink\n<size:11>RtmpSink.h</size>" as RtmpSink {
         + virtual SendMetaData(metaData): bool
-        {abstract} + SendMediaData(type, timestamp, playload, size): bool
+        {abstract} + SendMediaData(type, timestamp, payload, size): bool
         + virtual IsPlayer(), IsPublisher(): bool
         + virtual IsPlaying(), IsPublishing(): bool
         {abstract} + GetId(): uint32_t
@@ -78,13 +78,13 @@ package "RTMP 服务与媒体会话" #EDF5FF {
         - HandleAudio(rtmp_msg), HandleVideo(rtmp_msg): bool
         - HandleConnect(), HandleCreateStream(): bool
         - HandlePublish(), HandlePlay(), HandleDeleteStream(): bool
-        - SetPeerBandWidth(), SendAcknowlegement(), SetChunkSize(): void
-        - SendInvokeMessage(csid, playload, size): bool
-        - SendNotifyMessage(csid, playload, size): bool
+        - SetPeerBandWidth(), SendAcknowledgement(), SetChunkSize(): void
+        - SendInvokeMessage(csid, payload, size): bool
+        - SendNotifyMessage(csid, payload, size): bool
         - SendRtmpChunks(csid, rtmp_msg): void
         - IsKeyFrame(data, size): bool
         - SendMetaData(metaData): bool
-        - SendMediaData(type, timestamp, playload, size): bool
+        - SendMediaData(type, timestamp, payload, size): bool
     }
 
     enum "RtmpConnection::ConnectionState\n<size:11>RtmpConnection.h</size>" as ConnectionState {
@@ -138,7 +138,7 @@ package "握手、Chunk 与消息" #ECF9F5 {
         + _timestamp: uint64_t
         + type_id: uint8_t
         + csid, index: uint32_t
-        + playload: shared_ptr<char>
+        + payload: shared_ptr<char>
         + Clear(): void
         + IsCompleted() const: bool
     }
@@ -228,15 +228,15 @@ package "外部：EdoyunNet 与标准库" #F1F5F9 {
     class "TcpConnection\n<size:11>EdoyunNet/TcpConnection.h</size>" as TcpConnection <<外部基类>> {
         + Send(data, size), IsClosed(), GetSocket()
         + SetReadCallback(cb), SetCloseCallback(cb)
-        + GetTaskSchduler(): TaskScheduler*
+        + GetTaskScheduler(): TaskScheduler*
         + shared_from_this(): shared_ptr<TcpConnection>
     }
     class "EventLoop\n<size:11>EdoyunNet/EventLoop.h</size>" as EventLoop <<外部>> {
-        + GetTaskSchduler(): shared_ptr<TaskScheduler>
-        + AddTimer(event, mesc): TimerId
+        + GetTaskScheduler(): shared_ptr<TaskScheduler>
+        + AddTimer(event, msec): TimerId
     }
     class "TaskScheduler\n<size:11>EdoyunNet/TaskScheduler.h</size>" as TaskScheduler <<外部>> {
-        + AddTimer(event, mesc): TimerId
+        + AddTimer(event, msec): TimerId
     }
     class "BufferReader\n<size:11>EdoyunNet/BufferReader.h</size>" as BufferReader <<外部>> {
         + ReadableBytes(), Peek(), Retrieve(len)
@@ -300,18 +300,20 @@ RtmpConnection ..> TaskScheduler : 1 毫秒延迟 RemoveSink\n捕获 session / c
 
 legend bottom left
   **关系**  实心菱形＝值成员　空心菱形＝shared_ptr 持有　实线箭头＝非拥有指针　虚线箭头＝调用／创建／weak_ptr（见标签）　空心三角＝继承
-  **入口与会话**  main 创建 EventLoop(2)，经 Create 获取独立 RtmpServer 实例。OnConnect 创建 RtmpConnection，连接所属调度器由 GetTaskSchduler 选择；服务按 /app/stream 保存 Session。
+  **入口与会话**  main 创建 EventLoop(2)，经 Create 获取独立 RtmpServer 实例。OnConnect 创建 RtmpConnection，连接所属调度器由 GetTaskScheduler 选择；服务按 /app/stream 保存 Session。
   TcpServer 设置断开回调并登记连接后，由 StartEvents() 注册读事件。
   **握手与收包**  TcpConnection 读取回调 → OnRead → RtmpHandshake::Parse：C0C1 → S0S1S2 回复 → C2 → 完成；随后 HandleChunk → RtmpChunk::Parse → 完整 RtmpMessage → HandleMessage。
   **Chunk**  PARSE_HEADER / PARSE_BODY 分段解析，按 CSID 保存重组上下文。
   **转发**  SendMediaData 沿用入站完整消息的 _timestamp，按播放连接的流 ID 重新封装。
   **发送**  SendRtmpChunks → CreateChunk → TcpConnection::Send。CreateChunk 会消耗输入消息的 length。
-  **AMF 与命令**  RTMP_INVOKE → AmfDecoder → connect / createStream / publish / play / DeleteStream；回复由 AmfEncoder 生成，再封成 RTMP 消息和 Chunk。RTMP_NOTIFY 的 @setDataFrame / onMetaData 进入元数据分发。
+  **AMF 与命令**  RTMP_INVOKE → AmfDecoder → connect / createStream / publish / play / deleteStream。命令回复由 AmfEncoder 生成，再封成 RTMP 消息和 Chunk。
+  **元数据**  RTMP_NOTIFY → HandleNotify，累加两个字符串的消费字节数，再读属性并交给会话。当前播放连接用传入的 metaData 编码 onMetaData 后尝试发送。
   **发布与播放**  HandlePublish / HandlePlay → GetSession / AddSink。发布连接 HandleAudio / HandleVideo 缓存 AAC / AVC sequence header，再调用 Session::SendMediaData；Session 持锁筛选 IsPlayer，经 RtmpSink 虚接口发送给播放连接。
   **播放输出**  新播放器尝试先发送 Session 缓存的序列头，再发送媒体；RtmpConnection::SendMediaData 维护 is_playing_ 与 has_key_frame，组装消息后发送 Chunk。此目录转发编码数据，不进行音视频编解码。
-  **清理**  OnClose 或当前代码匹配的 DeleteStream → HandleDeleteStream → 连接调度器的 1 毫秒一次性任务 RemoveSink；服务的 3000 毫秒重复任务清理 GetClients()==0 的 Session。
-  **当前边界**  DeleteStream 为源码实际大小写；ConnectionState 的 START_CONNECT / START_CREATE_STREAM / START_DELETE_STREAM 仅声明，实际初始化 HANDSHAKE 并切换 START_PUBLISH / START_PLAY。
-  **当前边界**  Session 不缓存 AmfObjects；RtmpConnection::SendMetaData 当前读取自身 meta_data_。RemoveSink 移除当前发布者时会重置 publisher_ 并清空会话配置，HandleDeleteStream 保留连接的 state_。
+  **清理**  OnClose 或有效的 deleteStream → HandleDeleteStream → 在连接调度器登记 1 毫秒一次性任务 RemoveSink。服务的 3000 毫秒重复任务清理 GetClients()==0 的 Session。
+  **删除命令**  消息头的 Message Stream ID 为 0，AMF0 参数中的数字流 ID 须匹配本连接。
+  **当前边界**  ConnectionState 的 START_CONNECT / START_CREATE_STREAM / START_DELETE_STREAM 仅声明，实际初始化 HANDSHAKE 并切换 START_PUBLISH / START_PLAY。
+  **当前边界**  Session 不缓存 AmfObjects 供晚加入者回放。RemoveSink 移除当前发布者时会重置 publisher_ 并清空会话配置，HandleDeleteStream 保留连接的 state_。
   **别名**  RtmpSession::Ptr＝shared_ptr<RtmpSession>；RtmpServer::EventCallback＝function<void(string type, string streampath)>。RtmpConnection 的 shared_from_this 来自外部 TcpConnection 基类。
   覆盖 RtmpServer 的全部 17 个文件：7 个 .cpp、9 个 .h、1 个 CMakeLists.txt，无子目录；列出 9 个类、3 个 struct、5 个 enum，并补充 AmfObjects 别名与 RTMP 常量组。
   类框保留真实函数名及关键成员；构造／析构、完整参数类型和完整分支留在源码中。浅灰包中的 EdoyunNet 类型不计入本目录覆盖数。

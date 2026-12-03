@@ -27,7 +27,7 @@ TcpServer::~TcpServer()
 bool TcpServer::Start(std::string ip, uint16_t port)
 {
     Stop();
-    if (!is_stared_)
+    if (!is_started_)
     {
         int ret = acceptor_->Listen(ip, port);
         printf("TcpServer::Start ret=%d\r\n", ret);
@@ -37,14 +37,14 @@ bool TcpServer::Start(std::string ip, uint16_t port)
         }
         port_ = port;
         ip_ = ip;
-        is_stared_ = true;
+        is_started_ = true;
     }
     return true;
 }
 
 void TcpServer::Stop()
 {
-    if (is_stared_)
+    if (is_started_)
     {
         this->acceptor_->Close();
         decltype(this->connects_) connections{};
@@ -56,13 +56,13 @@ void TcpServer::Stop()
         {
             entry.second->DisConnect();
         }
-        is_stared_ = false;
+        is_started_ = false;
     }
 }
 
 TcpConnection::Ptr TcpServer::OnConnect(int fd)
 {
-    return std::make_shared<TcpConnection>(loop_->GetTaskSchduler().get(), fd);
+    return std::make_shared<TcpConnection>(loop_->GetTaskScheduler().get(), fd);
 }
 
 void TcpServer::AddConnection(int fd, TcpConnection::Ptr conn)

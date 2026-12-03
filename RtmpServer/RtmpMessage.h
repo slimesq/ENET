@@ -22,7 +22,7 @@ struct RtmpMessage
 
     uint32_t csid = 0;
     uint32_t index = 0;  // 已重组的负载字节数，也是下一块负载的写入偏移。
-    std::shared_ptr<char> playload = nullptr;  // 共享持有消息负载的字节数组。
+    std::shared_ptr<char> payload = nullptr;  // 共享持有消息负载的字节数组。
 
     void Clear()
     {
@@ -31,13 +31,13 @@ struct RtmpMessage
         extend_timestamp = 0;
         if (length > 0)
         {
-            playload.reset(new char[length], std::default_delete<char[]>());
+            payload.reset(new char[length], std::default_delete<char[]>());
         }
     }
 
     bool IsCompleted() const
     {
-        if (index == length && length > 0 && playload != nullptr)
+        if (index == length && length > 0 && payload != nullptr)
         {
             return true;
         }

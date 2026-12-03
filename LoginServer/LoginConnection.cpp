@@ -46,8 +46,8 @@ void LoginConnection::HandleMessage(BufferReader& buffer)
         case Register:
             this->HandleRegister(head);
             break;
-        case Destory:
-            this->HandleDestory(head);
+        case Destroy:
+            this->HandleDestroy(head);
             break;
         default:
             break;
@@ -95,7 +95,7 @@ void LoginConnection::HandleRegister(packet_head const* data)
         }
         else
         {
-            reply.resultCode = ALREADY_REDISTERED;
+            reply.resultCode = ALREADY_REGISTERED;
         }
     }
     this->Send((char const*)&reply, reply.len);
@@ -155,9 +155,9 @@ void LoginConnection::HandleLogin(packet_head const* data)
     this->Send((char const*)&reply, reply.len);
 }
 
-void LoginConnection::HandleDestory(packet_head const* data)
+void LoginConnection::HandleDestroy(packet_head const* data)
 {
     //注销
-    UserDestory* destory = (UserDestory*)data;
-    ORMManager::GetInstance()->UserDestroy(destory->GetCode().c_str());
+    UserDestroy* destroy = (UserDestroy*)data;
+    ORMManager::GetInstance()->UserDestroy(destroy->GetCode().c_str());
 }

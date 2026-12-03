@@ -10,11 +10,11 @@
 #pragma pack(push, 1)
 enum Cmd : uint16_t
 {
-    Minotor,
+    Monitor,
     ERROR,
     Login,
     Register,
-    Destory,
+    Destroy,
 };
 
 enum ResultCode
@@ -22,10 +22,10 @@ enum ResultCode
     S_OK = 0,
     SERVER_ERROR,
     REQUEST_TIMEOUT,
-    ALREADY_REDISTERED,
+    ALREADY_REGISTERED,
     USER_DISAPPEAR,
     ALREADY_LOGIN,
-    VERFICATE_FAILED
+    VERIFICATION_FAILED
 };
 
 struct packet_head
@@ -151,14 +151,14 @@ struct LoginResult : public packet_head
     std::array<char, 16> ctrSvrIp{};
 };
 
-struct UserDestory : public packet_head
+struct UserDestroy : public packet_head
 {
-    UserDestory() : packet_head()
+    UserDestroy() : packet_head()
     {
-        cmd = Destory;
-        len = sizeof(UserDestory);
+        cmd = Destroy;
+        len = sizeof(UserDestroy);
     }
-    void SeCode(std::string const& _value)
+    void SetCode(std::string const& _value)
     {
         protocol::setFixedString(this->code, _value);
     }
@@ -173,7 +173,7 @@ struct Monitor_body : public packet_head
 {
     Monitor_body() : packet_head()
     {
-        cmd = Minotor;
+        cmd = Monitor;
         len = sizeof(Monitor_body);
         ip.fill('\0');
     }

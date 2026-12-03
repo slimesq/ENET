@@ -15,5 +15,5 @@ protected:
 private:
     void HandleRegister(packet_head const* data);
     void HandleLogin(packet_head const* data);
-    void HandleDestory(packet_head const* data);
+    void HandleDestroy(packet_head const* data);
 };

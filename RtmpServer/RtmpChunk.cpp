@@ -76,7 +76,7 @@ int RtmpChunk::CreateChunk(uint32_t csid, RtmpMessage& in_msg, char* buf, uint32
 
     memcpy(buf, basicHeader, basicHeaderSize);
     uint32_t buf_offset{basicHeaderSize};
-    uint32_t playload_offset{};
+    uint32_t payload_offset{};
     buf_offset += this->CreateMessageHeader(0, in_msg, buf + buf_offset);
     if (hasExtendedTimestamp)
     {
@@ -87,8 +87,8 @@ int RtmpChunk::CreateChunk(uint32_t csid, RtmpMessage& in_msg, char* buf, uint32
     {
         if (in_msg.length > chunkSize)
         {
-            memcpy(buf + buf_offset, in_msg.playload.get() + playload_offset, chunkSize);
-            playload_offset += chunkSize;
+            memcpy(buf + buf_offset, in_msg.payload.get() + payload_offset, chunkSize);
+            payload_offset += chunkSize;
             buf_offset += chunkSize;
             in_msg.length -= chunkSize;
 
@@ -101,7 +101,7 @@ int RtmpChunk::CreateChunk(uint32_t csid, RtmpMessage& in_msg, char* buf, uint32
         }
         else  //最后一个包
         {
-            memcpy(buf + buf_offset, in_msg.playload.get() + playload_offset, in_msg.length);
+            memcpy(buf + buf_offset, in_msg.payload.get() + payload_offset, in_msg.length);
             buf_offset += in_msg.length;
             in_msg.length = 0;
             break;
@@ -162,10 +162,10 @@ int RtmpChunk::ParseChunkHeader(BufferReader& buffer)
     if (fmt == 0 || fmt == 1)
     {
         uint32_t length = ReadUint24BE((char*)header.length);
-        if (rtmp_msg.length != length || !rtmp_msg.playload)
+        if (rtmp_msg.length != length || !rtmp_msg.payload)
         {
             rtmp_msg.length = length;
-            rtmp_msg.playload.reset(new char[rtmp_msg.length], std::default_delete<char[]>());
+            rtmp_msg.payload.reset(new char[rtmp_msg.length], std::default_delete<char[]>());
         }
         rtmp_msg.index = 0;
         rtmp_msg.type_id = header.type_id;
@@ -242,12 +242,13 @@ int RtmpChunk::ParseChunkBody(BufferReader& buffer)
         return -1;
     }
 
-    memcpy(rtmp_msg.playload.get() + rtmp_msg.index, buf + bytes_used, chunk_size);
+    memcpy(rtmp_msg.payload.get() + rtmp_msg.index, buf + bytes_used, chunk_size);
     bytes_used += chunk_size;
     rtmp_msg.index += chunk_size;
 
     if (rtmp_msg.index >= rtmp_msg.length || rtmp_msg.index % in_chunk_size_ == 0)
-    {  //解析出一个完整的message
+    {
+        // 当前 Chunk 的负载已读完，接下来解析下一块的头。
         state_ = PARSE_HEADER;
     }
     buffer.Retrieve(bytes_used);

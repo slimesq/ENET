@@ -10,9 +10,9 @@ public:
     static ConnectionManager* GetInstance();
 
 public:
-    void AddConn(std::string const& idefy, TcpConnection::Ptr const conn);
-    void RmvConn(std::string const& idefy);
-    TcpConnection::Ptr QueryConn(std::string const& idefy);
+    void AddConn(std::string const& identifier, TcpConnection::Ptr const conn);
+    void RmvConn(std::string const& identifier);
+    TcpConnection::Ptr QueryConn(std::string const& identifier);
     uint32_t Size() const
     {
         return connMaps_.size();

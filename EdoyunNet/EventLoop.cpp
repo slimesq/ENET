@@ -10,77 +10,77 @@ EventLoop::~EventLoop()
     this->Quit();
 }
 
-std::shared_ptr<TaskScheduler> EventLoop::GetTaskSchduler()
+std::shared_ptr<TaskScheduler> EventLoop::GetTaskScheduler()
 {
-    if (task_schdulers_.size() == 1)
+    if (task_schedulers_.size() == 1)
     {
-        return task_schdulers_.at(0);
+        return task_schedulers_.at(0);
     }
     else
     {
-        auto task_schduler = task_schdulers_.at(index_);
+        auto task_scheduler = task_schedulers_.at(index_);
         index_++;
-        if (index_ >= task_schdulers_.size())
+        if (index_ >= task_schedulers_.size())
         {
             index_ = 0;
         }
-        return task_schduler;
+        return task_scheduler;
     }
 }
 
-TimerId EventLoop::AddTimer(TimerEvent const& event, uint32_t mesc)
+TimerId EventLoop::AddTimer(TimerEvent const& event, uint32_t msec)
 {
-    if (task_schdulers_.size() > 0)
+    if (task_schedulers_.size() > 0)
     {
-        return task_schdulers_[0]->AddTimer(event, mesc);
+        return task_schedulers_[0]->AddTimer(event, msec);
     }
     return 0;
 }
 
-void EventLoop::RemvoTimer(TimerId timerId)
+void EventLoop::RemoveTimer(TimerId timerId)
 {
-    if (task_schdulers_.size() > 0)
+    if (task_schedulers_.size() > 0)
     {
-        task_schdulers_[0]->RemvoTimer(timerId);
+        task_schedulers_[0]->RemoveTimer(timerId);
     }
 }
 
 void EventLoop::UpdateChannel(ChannelPtr channel)
 {
-    if (task_schdulers_.size() > 0)
+    if (task_schedulers_.size() > 0)
     {
-        task_schdulers_[0]->UpdateChannel(channel);
+        task_schedulers_[0]->UpdateChannel(channel);
     }
 }
 
-void EventLoop::RmoveChannel(ChannelPtr& channel)
+void EventLoop::RemoveChannel(ChannelPtr& channel)
 {
-    if (task_schdulers_.size() > 0)
+    if (task_schedulers_.size() > 0)
     {
-        task_schdulers_[0]->RmoveChannel(channel);
+        task_schedulers_[0]->RemoveChannel(channel);
     }
 }
 
 void EventLoop::Loop()
 {
-    if (!task_schdulers_.empty())
+    if (!task_schedulers_.empty())
     {
         return;
     }
 
     for (uint32_t n = 0; n < num_threads_; n++)
     {
-        std::shared_ptr<TaskScheduler> task_schduler_ptr(new EpollTaskScheduler(n));
-        task_schdulers_.push_back(task_schduler_ptr);
+        std::shared_ptr<TaskScheduler> task_scheduler_ptr(new EpollTaskScheduler(n));
+        task_schedulers_.push_back(task_scheduler_ptr);
         std::shared_ptr<std::thread> thread(
-            new std::thread(&TaskScheduler::Start, task_schduler_ptr.get()));
+            new std::thread(&TaskScheduler::Start, task_scheduler_ptr.get()));
         threads_.push_back(thread);
     }
 }
 
 void EventLoop::Quit()
 {
-    for (auto iter : task_schdulers_)
+    for (auto iter : task_schedulers_)
     {
         iter->Stop();
     }
@@ -91,6 +91,6 @@ void EventLoop::Quit()
             iter->join();
         }
     }
-    task_schdulers_.clear();
+    task_schedulers_.clear();
     threads_.clear();
 }

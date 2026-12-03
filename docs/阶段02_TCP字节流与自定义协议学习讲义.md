@@ -22,7 +22,7 @@
 | [SigServer/define.h](../SigServer/define.h) | 独立定义的包头、`JOIN` 及其他信令包 |
 | [FixedString.h](../EdoyunNet/FixedString.h) | 登录和信令共用的固定字符字段读写 |
 | [BufferReader.h](../EdoyunNet/BufferReader.h) | 可读字节、查看与消费接口 |
-| [SigConnection.cpp](../SigServer/SigConnection.cpp) | `OnRead → HandleMessage → HandleJion` 及消费位置 |
+| [SigConnection.cpp](../SigServer/SigConnection.cpp) | `OnRead → HandleMessage → HandleJoin` 及消费位置 |
 | [客户端 defin.h](https://github.com/slimesq/ECloudAssistant/blob/main/UI/tool/defin.h) | 对应字段、命令值与排列 |
 
 当前先把收包回调的输入看作一段已有字节，业务处理看作分发后的接口。事件调度在阶段三、完整读写路径在阶段四、信令状态在阶段七展开。
@@ -267,7 +267,7 @@ while (buffer.ReadableBytes() > 0)
 | --- | --- |
 | `len=0` | 可通过现有检查并进入分发。如果处理函数返回，`Retrieve(0)` 不推进，外层退出本轮解析，非法帧仍留在缓冲区 |
 | `0 < len < 4` | 声明长度连包头都容不下，却仍可能进入分发并错误移动边界 |
-| `cmd=JOIN`、`len=4` | 只有包头却进入 `HandleJion`，按 `Join_body` 读取 id 会越过当前帧的有效范围 |
+| `cmd=JOIN`、`len=4` | 只有包头却进入 `HandleJoin`，按 `Join_body` 读取 id 会越过当前帧的有效范围 |
 
 业务函数把指针转换成 `Join_body*`，并不会自动完成这些检查。对于当前固定格式的 JOIN 请求，应检查整包长度是否为 14 字节，并核对识别码字段。
 

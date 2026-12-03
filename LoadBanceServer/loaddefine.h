@@ -34,11 +34,11 @@ struct LoginReply : public packet_head
 
 #pragma pack(pop)
 
-using MinotorPair = std::pair<int const, Monitor_body>;
+using MonitorPair = std::pair<int const, Monitor_body>;
 
 struct CmpByValue
 {
-    bool operator()(MinotorPair const& _left, MinotorPair const& _right) const noexcept
+    bool operator()(MonitorPair const& _left, MonitorPair const& _right) const noexcept
     {
         return _left.second.mem < _right.second.mem;
     }

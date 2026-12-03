@@ -18,5 +18,5 @@ SigServer::~SigServer()
 
 TcpConnection::Ptr SigServer::OnConnect(int socket)
 {
-    return std::make_shared<SigConnection>(loop_->GetTaskSchduler().get(), socket);
+    return std::make_shared<SigConnection>(loop_->GetTaskScheduler().get(), socket);
 }

@@ -24,12 +24,12 @@ void TaskScheduler::Stop()
     is_shutdown_ = true;
 }
 
-TimerId TaskScheduler::AddTimer(TimerEvent const& event, uint32_t mesc)
+TimerId TaskScheduler::AddTimer(TimerEvent const& event, uint32_t msec)
 {
-    return timer_queue_.AddTimer(event, mesc);
+    return timer_queue_.AddTimer(event, msec);
 }
 
-void TaskScheduler::RemvoTimer(TimerId timerId)
+void TaskScheduler::RemoveTimer(TimerId timerId)
 {
     timer_queue_.RemoveTimer(timerId);
 }

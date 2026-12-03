@@ -15,7 +15,7 @@ public:
     {
         return state_ != CLOSE;
     }
-    bool IsNoJion()
+    bool IsNotJoined()
     {
         return state_ == NONE;
     }
@@ -29,7 +29,7 @@ public:
     };
     void DisConnected();
     void AddCustom(std::string const& code);
-    void RmoveCustom(std::string const& code);
+    void RemoveCustom(std::string const& code);
     RoleState GetRoleState() const
     {
         return state_;
@@ -38,9 +38,9 @@ public:
     {
         return code_;
     };
-    std::string GetStreamAddres() const
+    std::string GetStreamAddress() const
     {
-        return streamAddres_;
+        return streamAddress_;
     };
 
 protected:
@@ -49,7 +49,7 @@ protected:
     void Clear();
 
 private:
-    void HandleJion(packet_head const* data);
+    void HandleJoin(packet_head const* data);
     void HandleObtainStream(packet_head const* data);
     void HandleCreateStream(packet_head const* data);
     void HandleDeleteStream(packet_head const* data);
@@ -62,7 +62,7 @@ private:
 private:
     RoleState state_;
     std::string code_;
-    std::string streamAddres_;
+    std::string streamAddress_;
     TcpConnection::Ptr conn_ = nullptr;
-    std::vector<std::string> objectes_;
+    std::vector<std::string> objects_;
 };

@@ -13,15 +13,15 @@ typedef uint32_t TimerId;
 class Timer
 {
 public:
-    Timer(TimerEvent const& event, uint32_t mesc) : interval_{mesc}, evenrt_callbak_{event}
+    Timer(TimerEvent const& event, uint32_t msec) : interval_{msec}, event_callback_{event}
     {
     }
     ~Timer()
     {
     }
-    static void Sleep(uint32_t mesc)
+    static void Sleep(uint32_t msec)
     {
-        std::this_thread::sleep_for(std::chrono::milliseconds(mesc));
+        std::this_thread::sleep_for(std::chrono::milliseconds(msec));
     }
 
 private:
@@ -39,7 +39,7 @@ private:
     friend class TimerQueue;
     uint32_t interval_;
     uint64_t next_timeout_ = 0;
-    TimerEvent evenrt_callbak_;
+    TimerEvent event_callback_;
 };
 
 class TimerQueue
@@ -53,7 +53,7 @@ public:
     }
 
 public:
-    TimerId AddTimer(TimerEvent const& _event, uint32_t _mesc);
+    TimerId AddTimer(TimerEvent const& _event, uint32_t _msec);
     void RemoveTimer(TimerId _timerId);
     void HandleTimerEvent();
 

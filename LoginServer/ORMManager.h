@@ -12,14 +12,14 @@ public:
     ~ORMManager();
     static ORMManager* GetInstance();  //全局实例
     bool UserRegister(char const* name,
-                      char const* acount,
+                      char const* account,
                       char const* password,
                       char const* usercode,
                       char const* sig_server);
     std::optional<bool> UserLogin(char const* _usercode);
     void UserDestroy(char const* usercode);
     bool insertClient(char const* name,
-                      char const* acount,
+                      char const* account,
                       char const* password,
                       char const* usercode,
                       int online,

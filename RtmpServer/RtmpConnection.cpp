@@ -15,7 +15,7 @@ RtmpConnection::RtmpConnection(TaskScheduler* scheduler, int socket, Rtmp* rtmp)
     : TcpConnection(scheduler, socket), rtmp_chunk_(new RtmpChunk()), state_(HANDSHAKE)
 {
     peer_width_ = rtmp->GetPeerBandwidth();
-    ackonwledgement_size_ = rtmp->GetAcknowledgementSize();
+    acknowledgement_size_ = rtmp->GetAcknowledgementSize();
     max_chunk_size_ = rtmp->GetChunkSize();
     stream_path_ = rtmp->GetStreamPath();
     stream_name_ = rtmp->GetStreamName();
@@ -71,13 +71,13 @@ void RtmpConnection::OnClose()
 
 bool RtmpConnection::HandleChunk(BufferReader& buffer)
 {
-    //处理块
+    // 例如 300 字节负载分成 128、128、44 字节三块，收齐后才分派完整消息。
     int ret = -1;
     do
     {
         RtmpMessage rtmp_msg;
         ret = rtmp_chunk_->Parse(buffer, rtmp_msg);
-        if (ret >= 0)  //解析成功，需要处理message
+        if (ret >= 0)
         {
             if (rtmp_msg.IsCompleted())
             {
@@ -86,7 +86,7 @@ bool RtmpConnection::HandleChunk(BufferReader& buffer)
                     return false;
                 }
             }
-            if (ret == 0)  //缓存区没有数据
+            if (ret == 0)  // 本轮解析未推进，等待后续数据。
             {
                 break;
             }
@@ -101,6 +101,7 @@ bool RtmpConnection::HandleChunk(BufferReader& buffer)
 
 bool RtmpConnection::HandleMessage(RtmpMessage& rtmp_msg)
 {
+    // 例如类型 9 进入 HandleVideo。类型 1 的负载 00 00 10 00 将入站块大小设为 4096 字节。
     bool ret = true;
     switch (rtmp_msg.type_id)
     {
@@ -117,7 +118,7 @@ bool RtmpConnection::HandleMessage(RtmpMessage& rtmp_msg)
             ret = HandleNotify(rtmp_msg);
             break;
         case RTMP_SET_CHUNK_SIZE:
-            rtmp_chunk_->SetInChunkSize(ReadUint32BE(rtmp_msg.playload.get()));
+            rtmp_chunk_->SetInChunkSize(ReadUint32BE(rtmp_msg.payload.get()));
             break;
         default:
             break;
@@ -132,7 +133,7 @@ bool RtmpConnection::HandleInvoke(RtmpMessage& rtmp_msg)
     amf_decoder_.reset();  //解析消息
 
     //解析消息名称
-    int bytes_used = amf_decoder_.decode(rtmp_msg.playload.get(), rtmp_msg.length, 1);
+    int bytes_used = amf_decoder_.decode(rtmp_msg.payload.get(), rtmp_msg.length, 1);
     if (bytes_used < 0)
     {
         printf("bytes_used < 0\n");
@@ -140,31 +141,64 @@ bool RtmpConnection::HandleInvoke(RtmpMessage& rtmp_msg)
     }
 
     std::string method = amf_decoder_.getString();
-    //需要判断流是否创建
+    if (method == "deleteStream" && rtmp_msg.stream_id == 0)
+    {
+        if (this->stream_id_ == 0)
+        {
+            return true;
+        }
+
+        // ["deleteStream", 0, null, 7] 中的 7 是数字流 ID。
+        // 事务号与流 ID 都是 AMF0 Number，由 1 字节标记和 8 字节值组成。
+        constexpr uint32_t numberSize{1 + 8};
+        constexpr uint32_t streamIdOffset{numberSize + 1};  // 跳过事务号和 null。
+        auto const* const args{rtmp_msg.payload.get() + bytes_used};
+        if (rtmp_msg.length - bytes_used != streamIdOffset + numberSize ||
+            args[0] != AMF0_NUMBER || args[numberSize] != AMF0_NULL ||
+            args[streamIdOffset] != AMF0_NUMBER)
+        {
+            return true;
+        }
+
+        this->amf_decoder_.decode(args + streamIdOffset, numberSize, 1);
+        if (this->amf_decoder_.getNumber() == this->stream_id_)
+        {
+            return this->HandleDeleteStream();
+        }
+        return true;
+    }
+
+    // 示例列的是 Chunk Data 重组后的完整 AMF0 负载。stream_id 来自消息头。
     if (rtmp_msg.stream_id == 0)
     {
         bytes_used +=
-            amf_decoder_.decode(rtmp_msg.playload.get() + bytes_used, rtmp_msg.length - bytes_used);
-        //处理连接或是创建流
+            amf_decoder_.decode(rtmp_msg.payload.get() + bytes_used, rtmp_msg.length - bytes_used);
         if (method == "connect")
         {
+            // ["connect", 1, {"app": "live", "type": "nonprivate"}]，对象里按键读取 app。
             ret = HandleConnect();
         }
         else if (method == "createStream")
         {
+            // ["createStream", 2, null]，2 是示例事务号，流 ID 由服务端回复。
             ret = HandleCreateStream();
         }
     }
-    else if (rtmp_msg.stream_id == stream_id_)
+    else if (rtmp_msg.stream_id == stream_id_ && (method == "publish" || method == "play"))
     {
+        // 客户端 publish 示例为 ["publish", 3, null, "desk1"]。
+        // play 示例为 ["play", 0, null, "desk1", -1]，-1 表示只播放直播流。
+        // 命令名已读过，publish 和 play 接下来都是事务号、null 占位和流名。
         bytes_used += amf_decoder_.decode(
-            rtmp_msg.playload.get() + bytes_used, rtmp_msg.length - bytes_used, 3);
+            rtmp_msg.payload.get() + bytes_used, rtmp_msg.length - bytes_used, 3);
         stream_name_ = amf_decoder_.getString();
+        // app_ 来自 connect。若 app_ 为 "live"，会话查找路径就是 "/live/desk1"。
         stream_path_ = "/" + app_ + "/" + stream_name_;
 
         if (rtmp_msg.length > bytes_used)
         {
-            bytes_used += amf_decoder_.decode(rtmp_msg.playload.get() + bytes_used,
+            // 后续参数如发布类型 "live" 或起播参数 -1，流名已提前保存。
+            bytes_used += amf_decoder_.decode(rtmp_msg.payload.get() + bytes_used,
                                               rtmp_msg.length - bytes_used);
         }
 
@@ -172,13 +206,9 @@ bool RtmpConnection::HandleInvoke(RtmpMessage& rtmp_msg)
         {
             ret = HandlePublish();
         }
-        else if (method == "play")
+        else
         {
             ret = HandlePlay();
-        }
-        else if (method == "DeleteStream")
-        {
-            ret = HandleDeleteStream();
         }
     }
     return ret;
@@ -186,31 +216,32 @@ bool RtmpConnection::HandleInvoke(RtmpMessage& rtmp_msg)
 
 bool RtmpConnection::HandleNotify(RtmpMessage& rtmp_msg)
 {
-    //准备解码器
+    // 重组后的 AMF0 负载示例。
+    // ["@setDataFrame", "onMetaData", {"width": 1280, "height": 720}]
     amf_decoder_.reset();
 
-    //解析消息名称
-    int bytes_used = amf_decoder_.decode(rtmp_msg.playload.get(), rtmp_msg.length, 1);
+    // 先读取第一个字符串 @setDataFrame。
+    int bytes_used = amf_decoder_.decode(rtmp_msg.payload.get(), rtmp_msg.length, 1);
 
     std::string method = amf_decoder_.getString();
     if (method == "@setDataFrame")
     {
         amf_decoder_.reset();
-        bytes_used = amf_decoder_.decode(
-            rtmp_msg.playload.get() + bytes_used, rtmp_msg.length - bytes_used, 1);
-        if (bytes_used < 0)
+        // 从第一个字符串末尾继续读取第二个字符串 onMetaData。
+        const int metadataNameBytes{this->amf_decoder_.decode(
+            rtmp_msg.payload.get() + bytes_used, rtmp_msg.length - bytes_used, 1)};
+        if (metadataNameBytes < 0)
         {
             return false;
         }
-        //是不是元数据
+        bytes_used += metadataNameBytes;
         if (amf_decoder_.getString() == "onMetaData")
         {
-            amf_decoder_.decode(rtmp_msg.playload.get() + bytes_used, rtmp_msg.length - bytes_used);
+            // 累计两个 AMF0 字符串的长度，示例中元数据从偏移 16 + 13 = 29 开始。
+            amf_decoder_.decode(rtmp_msg.payload.get() + bytes_used, rtmp_msg.length - bytes_used);
             meta_data_ = amf_decoder_.getObjects();
         }
 
-        //设置元数据
-        //TODO 获取session设置元数据
         auto server = rtmp_server_.lock();
         if (!server)
         {
@@ -220,6 +251,7 @@ bool RtmpConnection::HandleNotify(RtmpMessage& rtmp_msg)
         auto session = rtmp_session_.lock();
         if (session)
         {
+            // 将收到的元数据交给当前会话分发。
             session->SendMetaData(meta_data_);
         }
     }
@@ -228,9 +260,10 @@ bool RtmpConnection::HandleNotify(RtmpMessage& rtmp_msg)
 
 bool RtmpConnection::HandleAudio(RtmpMessage& rtmp_msg)
 {
+    // 例如音频负载以 AF 00 开头时，识别并缓存 AAC 序列头。AF 01 开头时按普通音频分发。
     uint8_t type = RTMP_AUDIO;
-    uint8_t* playload = (uint8_t*)rtmp_msg.playload.get();
-    uint8_t sound_format = (playload[0] >> 4) & 0x0f;  //音频格式
+    uint8_t* payload = (uint8_t*)rtmp_msg.payload.get();
+    uint8_t sound_format = (payload[0] >> 4) & 0x0f;  //音频格式
 
     auto server = rtmp_server_.lock();
     if (!server)
@@ -245,28 +278,27 @@ bool RtmpConnection::HandleAudio(RtmpMessage& rtmp_msg)
     }
 
     if (sound_format == RTMP_CODEC_ID_AAC &&
-        playload[1] == 0)  //说明编码器为aac，第二字节为0说明这个音频数据为AAC序列头
+        payload[1] == 0)  //说明编码器为aac，第二字节为0说明这个音频数据为AAC序列头
     {
-        aac_sequence_header_szie_ = rtmp_msg.length;
+        aac_sequence_header_size_ = rtmp_msg.length;
         aac_sequence_header_.reset(new char[rtmp_msg.length], std::default_delete<char[]>());
-        memcpy(aac_sequence_header_.get(), rtmp_msg.playload.get(), aac_sequence_header_szie_);
+        memcpy(aac_sequence_header_.get(), rtmp_msg.payload.get(), aac_sequence_header_size_);
 
-        //TODO session来设置aac序列头
-        session->SetAacSequenceHeader(aac_sequence_header_, aac_sequence_header_szie_);
+        session->SetAacSequenceHeader(aac_sequence_header_, aac_sequence_header_size_);
         type = RTMP_AAC_SEQUENCE_HEADER;
     }
 
-    //TODO session 发送音频数据；
-    session->SendMediaData(type, rtmp_msg._timestamp, rtmp_msg.playload, rtmp_msg.length);
+    session->SendMediaData(type, rtmp_msg._timestamp, rtmp_msg.payload, rtmp_msg.length);
     return true;
 }
 
 bool RtmpConnection::HandleVideo(RtmpMessage& rtmp_msg)
 {
+    // 例如 17 00 开头的负载是 AVC 序列头，要缓存。17 01 开头的是标记为关键帧的 AVC 数据。
     uint8_t type = RTMP_VIDEO;
-    uint8_t* playload = (uint8_t*)rtmp_msg.playload.get();
-    uint8_t frame_type = (playload[0] >> 4) & 0x0f;  //获取帧类型
-    uint8_t code_id = playload[0] & 0x0f;            //视频编码ID
+    uint8_t* payload = (uint8_t*)rtmp_msg.payload.get();
+    uint8_t frame_type = (payload[0] >> 4) & 0x0f;  //获取帧类型
+    uint8_t code_id = payload[0] & 0x0f;            //视频编码ID
 
     auto server = rtmp_server_.lock();
     if (!server)
@@ -280,24 +312,23 @@ bool RtmpConnection::HandleVideo(RtmpMessage& rtmp_msg)
         return false;
     }
 
-    if (frame_type == 1 && code_id == RTMP_CODEC_ID_H264 && playload[1] == 0)  //我们更新264序列头
+    if (frame_type == 1 && code_id == RTMP_CODEC_ID_H264 && payload[1] == 0)  //我们更新264序列头
     {
         avc_sequence_header_size_ = rtmp_msg.length;
         avc_sequence_header_.reset(new char[rtmp_msg.length], std::default_delete<char[]>());
-        memcpy(avc_sequence_header_.get(), rtmp_msg.playload.get(), avc_sequence_header_size_);
+        memcpy(avc_sequence_header_.get(), rtmp_msg.payload.get(), avc_sequence_header_size_);
 
-        //TODO session来设置avc序列头
         session->SetAvcSequenceHeader(avc_sequence_header_, avc_sequence_header_size_);
         type = RTMP_AVC_SEQUENCE_HEADER;
     }
 
-    //TODO session 发送视频数据；
-    session->SendMediaData(type, rtmp_msg._timestamp, rtmp_msg.playload, rtmp_msg.length);
+    session->SendMediaData(type, rtmp_msg._timestamp, rtmp_msg.payload, rtmp_msg.length);
     return true;
 }
 
 bool RtmpConnection::HandleConnect()
 {
+    // 例如 connect 的 app 为 "live"，则保存到 app_，再提交控制消息和带原事务号的 _result。
     if (!amf_decoder_.hasObject("app"))  //是否存在app应用程序
     {
         return false;
@@ -310,7 +341,7 @@ bool RtmpConnection::HandleConnect()
         return false;
     }
 
-    SendAcknowlegement();
+    SendAcknowledgement();
     SetPeerBandWidth();
     SetChunkSize();
 
@@ -340,6 +371,7 @@ bool RtmpConnection::HandleConnect()
 
 bool RtmpConnection::HandleCreateStream()
 {
+    // 例如事务号为 2，本连接的流 ID 为 7，则提交 ["_result", 2, null, 7]。
     int stream_id = rtmp_chunk_->GetStreamId();
 
     AmfObjects objects;
@@ -347,7 +379,7 @@ bool RtmpConnection::HandleCreateStream()
     amf_encoder_.reset();
     amf_encoder_.encodeString("_result", 7);
     amf_encoder_.encodeNumber(amf_decoder_.getNumber());
-    //需要填一个空对象
+    // 空属性表编码为 AMF0 null。
     amf_encoder_.encodeObjects(objects);
     amf_encoder_.encodeNumber(stream_id);
     SendInvokeMessage(RTMP_CHUNK_INVOKE_ID, amf_encoder_.data(), amf_encoder_.size());
@@ -357,6 +389,8 @@ bool RtmpConnection::HandleCreateStream()
 
 bool RtmpConnection::HandlePublish()
 {
+    // 例如 "/live/desk1" 尚无发布者且当前连接未在发布，则提交 Publish.Start 并登记发布方。
+    // 若路径已有发布者，则尝试回复 Publish.BadName 并返回 false。
     auto server = rtmp_server_.lock();
     if (!server)
     {
@@ -397,9 +431,7 @@ bool RtmpConnection::HandlePublish()
             AmfObject(std::string("NetStream.Publish.Start"));  //说明当前这个流已经推送
         objects["description"] = AmfObject(std::string("Start publishing."));
 
-        //TODO
-        //添加Session
-        server->AddSesion(stream_path_);
+        server->AddSession(stream_path_);
         rtmp_session_ = server->GetSession(stream_path_);
 
         if (server)
@@ -430,6 +462,8 @@ bool RtmpConnection::HandlePublish()
 
 bool RtmpConnection::HandlePlay()
 {
+    // 例如播放 "/live/desk1"，先提交 Play.Reset 和 Play.Start，再加入同路径的会话。
+    // 路径可以暂时没有发布者，播放连接等收到媒体后再发送给客户端。
     auto server = rtmp_server_.lock();
     if (!server)
     {
@@ -476,8 +510,6 @@ bool RtmpConnection::HandlePlay()
 
     //更新状态
     state_ = START_PLAY;
-    //TODO
-    //session添加客户端
     rtmp_session_ = server->GetSession(stream_path_);
     auto session = rtmp_session_.lock();
     if (session)
@@ -495,6 +527,8 @@ bool RtmpConnection::HandlePlay()
 
 bool RtmpConnection::HandleDeleteStream()
 {
+    // 例如删除本连接的流 7 时，若其会话路径为 "/live/desk1"，就安排移除该连接的登记。
+    // 实际移除由下面的一次性定时器执行，TCP 的关闭由连接层处理。
     auto server = rtmp_server_.lock();
     if (!server)
     {
@@ -503,12 +537,12 @@ bool RtmpConnection::HandleDeleteStream()
 
     if (stream_path_ != "")
     {
-        //TODO session移除会话
         auto session = rtmp_session_.lock();
         if (session)
         {
             auto conn = std::dynamic_pointer_cast<RtmpSink>(shared_from_this());
-            GetTaskSchduler()->AddTimer(
+            // 通过一次性定时器移除当前连接的会话登记。
+            GetTaskScheduler()->AddTimer(
                 [session, conn]() {
                     session->RemoveSink(conn);
                     return false;
@@ -539,19 +573,19 @@ void RtmpConnection::SetPeerBandWidth()
     data.get()[4] = 2;  // 0 1 2
     RtmpMessage rtmp_msg;
     rtmp_msg.type_id = RTMP_BANDWIDTH_SIZE;
-    rtmp_msg.playload = data;
+    rtmp_msg.payload = data;
     rtmp_msg.length = 5;
     SendRtmpChunks(RTMP_CHUNK_CONTROL_ID, rtmp_msg);
 }
 
-void RtmpConnection::SendAcknowlegement()
+void RtmpConnection::SendAcknowledgement()
 {
     std::shared_ptr<char> data(new char[4], std::default_delete<char[]>());
-    WriteUint32BE(data.get(), ackonwledgement_size_);
+    WriteUint32BE(data.get(), acknowledgement_size_);
 
     RtmpMessage rtmp_msg;
     rtmp_msg.type_id = RTMP_ACK_SIZE;
-    rtmp_msg.playload = data;
+    rtmp_msg.payload = data;
     rtmp_msg.length = 4;
     SendRtmpChunks(RTMP_CHUNK_CONTROL_ID, rtmp_msg);
 }
@@ -563,14 +597,14 @@ void RtmpConnection::SetChunkSize()
     WriteUint32BE(data.get(), max_chunk_size_);
     RtmpMessage rtmp_msg;
     rtmp_msg.type_id = RTMP_SET_CHUNK_SIZE;
-    rtmp_msg.playload = data;
+    rtmp_msg.payload = data;
     rtmp_msg.length = 4;
     SendRtmpChunks(RTMP_CHUNK_CONTROL_ID, rtmp_msg);
 }
 
 bool RtmpConnection::SendInvokeMessage(uint32_t csid,
-                                       std::shared_ptr<char> playload,
-                                       uint32_t playload_size)
+                                       std::shared_ptr<char> payload,
+                                       uint32_t payload_size)
 {
     if (this->IsClosed())
     {
@@ -581,15 +615,15 @@ bool RtmpConnection::SendInvokeMessage(uint32_t csid,
     rtmp_msg.type_id = RTMP_INVOKE;
     rtmp_msg.timestamp = 0;
     rtmp_msg.stream_id = stream_id_;
-    rtmp_msg.playload = playload;
-    rtmp_msg.length = playload_size;
+    rtmp_msg.payload = payload;
+    rtmp_msg.length = payload_size;
     SendRtmpChunks(csid, rtmp_msg);
     return true;
 }
 
 bool RtmpConnection::SendNotifyMessage(uint32_t csid,
-                                       std::shared_ptr<char> playload,
-                                       uint32_t playload_size)
+                                       std::shared_ptr<char> payload,
+                                       uint32_t payload_size)
 {
     if (this->IsClosed())
     {
@@ -600,8 +634,8 @@ bool RtmpConnection::SendNotifyMessage(uint32_t csid,
     rtmp_msg.type_id = RTMP_NOTIFY;
     rtmp_msg.timestamp = 0;
     rtmp_msg.stream_id = stream_id_;
-    rtmp_msg.playload = playload;
-    rtmp_msg.length = playload_size;
+    rtmp_msg.payload = payload;
+    rtmp_msg.length = payload_size;
     SendRtmpChunks(csid, rtmp_msg);
     return true;
 }
@@ -631,14 +665,14 @@ bool RtmpConnection::SendMetaData(AmfObjects metaData)
         return false;
     }
 
-    if (meta_data_.size() == 0)
+    if (metaData.empty())
     {
         return false;
     }
 
     amf_encoder_.reset();
     amf_encoder_.encodeString("onMetaData", 10);
-    amf_encoder_.encodeECMA(meta_data_);
+    this->amf_encoder_.encodeECMA(metaData);
     if (!SendNotifyMessage(RTMP_CHUNK_DATA_ID, amf_encoder_.data(), amf_encoder_.size()))
     {
         return false;
@@ -648,15 +682,15 @@ bool RtmpConnection::SendMetaData(AmfObjects metaData)
 
 bool RtmpConnection::SendMediaData(uint8_t type,
                                    uint64_t timestamp,
-                                   std::shared_ptr<char> playload,
-                                   uint32_t playload_size)
+                                   std::shared_ptr<char> payload,
+                                   uint32_t payload_size)
 {
     if (this->IsClosed())
     {
         return false;
     }
 
-    if (playload_size == 0)
+    if (payload_size == 0)
     {
         return false;
     }
@@ -665,20 +699,20 @@ bool RtmpConnection::SendMediaData(uint8_t type,
 
     if (type == RTMP_AVC_SEQUENCE_HEADER)
     {
-        avc_sequence_header_ = playload;
-        avc_sequence_header_size_ = playload_size;
+        avc_sequence_header_ = payload;
+        avc_sequence_header_size_ = payload_size;
     }
     else if (type == RTMP_AAC_SEQUENCE_HEADER)
     {
-        aac_sequence_header_ = playload;
-        aac_sequence_header_szie_ = playload_size;
+        aac_sequence_header_ = payload;
+        aac_sequence_header_size_ = payload_size;
     }
 
     if (!has_key_frame && avc_sequence_header_size_ > 0 && (type != RTMP_AVC_SEQUENCE_HEADER) &&
         (type != RTMP_AAC_SEQUENCE_HEADER))  //说明数据包既不是序列头，还没有收到关键帧
     {
         //开始判断是否为关键帧
-        if (IsKeyFrame(playload, playload_size))
+        if (IsKeyFrame(payload, payload_size))
         {
             has_key_frame = true;
         }
@@ -692,8 +726,8 @@ bool RtmpConnection::SendMediaData(uint8_t type,
     RtmpMessage rtmp_msg;
     rtmp_msg._timestamp = timestamp;
     rtmp_msg.stream_id = stream_id_;
-    rtmp_msg.playload = playload;
-    rtmp_msg.length = playload_size;
+    rtmp_msg.payload = payload;
+    rtmp_msg.length = payload_size;
 
     //还有msg类型
     if (type == RTMP_VIDEO || type == RTMP_AVC_SEQUENCE_HEADER)

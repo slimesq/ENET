@@ -14,14 +14,15 @@ public:
     {
     }
 
+    // 发送传入的流元数据。
     virtual bool SendMetaData(AmfObjects metaData)
     {
         return true;
-    }  //发送消息，通知后面的数据为元数据
+    }
     virtual bool SendMediaData(uint8_t type,
                                uint64_t timestamp,
-                               std::shared_ptr<char> playload,
-                               uint32_t playload_size) = 0;  //纯虚函数
+                               std::shared_ptr<char> payload,
+                               uint32_t payload_size) = 0;  //纯虚函数
 
     virtual bool IsPlayer()
     {

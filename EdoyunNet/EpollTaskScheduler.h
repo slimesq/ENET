@@ -9,7 +9,7 @@ public:
     EpollTaskScheduler(int id = 0);
     virtual ~EpollTaskScheduler();
     void UpdateChannel(ChannelPtr _channel) override;
-    void RmoveChannel(ChannelPtr& _channel) override;
+    void RemoveChannel(ChannelPtr& _channel) override;
     bool HandleEvent() override;
 
 private:

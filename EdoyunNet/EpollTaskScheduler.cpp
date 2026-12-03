@@ -22,7 +22,7 @@ void EpollTaskScheduler::UpdateChannel(ChannelPtr _channel)
 {
     if (_channel->IsNoneEvent())
     {
-        this->RmoveChannel(_channel);
+        this->RemoveChannel(_channel);
         return;
     }
 
@@ -47,7 +47,7 @@ void EpollTaskScheduler::UpdateChannel(ChannelPtr _channel)
     }
 }
 
-void EpollTaskScheduler::RmoveChannel(ChannelPtr& _channel)
+void EpollTaskScheduler::RemoveChannel(ChannelPtr& _channel)
 {
     const std::lock_guard<std::mutex> lock{this->mutex_};
     auto const registered{this->channels_.find(_channel->m_registrationId)};

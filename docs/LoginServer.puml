@@ -31,7 +31,7 @@ package "登录服务与连接" #EDF5FF {
         # IsTimeout(timestamp): bool
         - HandleRegister(data: const packet_head*): void
         - HandleLogin(data: const packet_head*): void
-        - HandleDestory(data: const packet_head*): void
+        - HandleDestroy(data: const packet_head*): void
     }
     class "TcpClient\n<size:11>TcpClient.h / TcpClient.cpp</size>" as TcpClient {
         - sockfd_: int
@@ -66,20 +66,20 @@ package "网络协议（#pragma pack：1 字节）" as Protocol #FFF8EA {
         + cmd: uint16_t
     }
     enum "Cmd" as Cmd {
-        Minotor
+        Monitor
         ERROR
         Login
         Register
-        Destory
+        Destroy
     }
     enum "ResultCode" as ResultCode {
         S_OK = 0
         SERVER_ERROR
         REQUEST_TIMEOUT
-        ALREADY_REDISTERED
+        ALREADY_REGISTERED
         USER_DISAPPEAR
         ALREADY_LOGIN
-        VERFICATE_FAILED
+        VERIFICATION_FAILED
     }
 
     package "登录请求" as Requests #FFFBF3 {
@@ -101,9 +101,9 @@ package "网络协议（#pragma pack：1 字节）" as Protocol #FFF8EA {
             + SetCount(str), GetCount() const
             + SetPasswd(str), GetPasswd() const
         }
-        class "UserDestory" as UserDestory <<struct>> {
+        class "UserDestroy" as UserDestroy <<struct>> {
             + code: array<char, 20>
-            + SeCode(str): void
+            + SetCode(str): void
             + GetCode() const: string
         }
     }
@@ -141,8 +141,8 @@ package "EdoyunNet · 外部类型" #F0F4FA {
         + Send(data, size): void
     }
     class "EventLoop\n<size:11>EdoyunNet/EventLoop.h</size>" as EventLoop <<外部类型>> {
-        + AddTimer(event, mesc): TimerId
-        + GetTaskSchduler(): shared_ptr<TaskScheduler>
+        + AddTimer(event, msec): TimerId
+        + GetTaskScheduler(): shared_ptr<TaskScheduler>
     }
     class "TaskScheduler\n<size:11>EdoyunNet/TaskScheduler.h</size>" as TaskScheduler <<外部类型>>
     class "BufferReader\n<size:11>EdoyunNet/BufferReader.h</size>" as BufferReader <<外部类型>> {
@@ -174,16 +174,16 @@ LoginConnection -up-|> TcpConnection
 LoginServer --> EventLoop : loop_ · 非拥有
 LoginServer *-- "1" TcpClient : client_
 LoginServer ..> LoginConnection : OnConnect() 创建
-LoginServer ..> TaskScheduler : GetTaskSchduler().get()
+LoginServer ..> TaskScheduler : GetTaskScheduler().get()
 LoginConnection ..> BufferReader : 帧完整性检查 / Retrieve
 LoginConnection ..> ORMManager : GetInstance() · 请求处理
 LoginConnection ..> Requests : HandleMessage() 按 Cmd 分派
 LoginConnection ..> Replies : Send(reply, reply.len)
-LoginConnection ..> Cmd : Login / Register / Destory
+LoginConnection ..> Cmd : Login / Register / Destroy
 
 UserRegister -up-|> PacketHead
 UserLogin -up-|> PacketHead
-UserDestory -up-|> PacketHead
+UserDestroy -up-|> PacketHead
 RegisterResult -up-|> PacketHead
 LoginResult -up-|> PacketHead
 MonitorBody -up-|> PacketHead
@@ -202,13 +202,13 @@ LoginConnection -[hidden]down- PacketHead
 legend bottom left
   **关系** 实心菱形＝值成员或 unique_ptr 持有；实线箭头＝非拥有引用；虚线箭头＝依赖；空心三角＝继承。
   **启动** main 创建 EventLoop(1)，再创建 LoginServer 并调用继承的 TcpServer::Start。
-  **接入** OnConnect 经 GetTaskSchduler 选择调度器并创建 LoginConnection。构造函数设置读回调，TcpServer 设置断开回调并登记连接后，由 StartEvents() 注册读事件。
+  **接入** OnConnect 经 GetTaskScheduler 选择调度器并创建 LoginConnection。构造函数设置读回调，TcpServer 设置断开回调并登记连接后，由 StartEvents() 注册读事件。
   **报文** OnRead 循环调用 HandleMessage；完整报文按 Cmd 分派，不完整报文保留在 BufferReader。
   **固定字段** EdoyunNet/FixedString.h 负责写入后补零，并在字段内读到首个零字节或字段末尾。16 字节 IPv4 字段的最后一字节保留为零。
   **注册** HandleRegister → IsTimeout（60 秒）→ UserLogin 查询 code → UserRegister → insertClient → 按插入结果回复。
   **登录** HandleLogin → IsTimeout → UserLogin → 按 optional<bool> 判断是否找到用户及是否在线 → updateClient 更新离线用户 → Send LoginResult。
   更新成功时填写 S_OK 和信令服务地址，更新失败时返回 SERVER_ERROR。失败应答的 IP 为空字符串，端口为 0。
-  **注销** HandleDestory → UserDestroy → deleteClientByUsercode；数据库操作为删除 clients 中的记录。
+  **注销** HandleDestroy → UserDestroy → deleteClientByUsercode；数据库操作为删除 clients 中的记录。
   **数据库** GetInstance 使用 call_once 创建单例；SQL 在 ORMManager.cpp 内执行 INSERT / SELECT / UPDATE / DELETE。
   查询只读取 USER_ONLINE，释放结果集后按值返回查询状态和在线标记。
   密码来自 ENET_DB_PASSWORD；连接参数由源码配置，省略具体值。该目录没有独立 SQL 或配置文件。
@@ -216,6 +216,6 @@ legend bottom left
   get_mem_usage 每次读取 /proc/meminfo 并调用 sysinfo，按 mem_unit 换算总量，再用 Monitor_body 上报。
   定时回调返回 true 以重复执行。
   覆盖 LoginServer 全部 11 个文件：4 个 class、7 个 struct、2 个 enum，共 13 个本地命名类型。
-  保留实际 API 与类型拼写（包括 Destory、Minotor、ALREADY_REDISTERED、SeCode）；外部类型单独分组。
+  图中列出登录服务实际使用的 API 和协议类型，外部依赖单独分组。
 endlegend
 @enduml

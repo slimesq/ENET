@@ -23,5 +23,5 @@ void EchoServer::Clear()
 
 TcpConnection::Ptr EchoServer::OnConnect(int socket)
 {
-    return std::make_shared<LConnection>(loop_->GetTaskSchduler().get(), socket);
+    return std::make_shared<LConnection>(loop_->GetTaskScheduler().get(), socket);
 }

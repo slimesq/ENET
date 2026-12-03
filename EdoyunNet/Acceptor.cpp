@@ -51,7 +51,7 @@ void Acceptor::Close()
 {
     if (this->channelPtr_)
     {
-        this->loop_->RmoveChannel(this->channelPtr_);
+        this->loop_->RemoveChannel(this->channelPtr_);
         this->channelPtr_.reset();
     }
     this->tcp_socket_->Close();

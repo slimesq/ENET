@@ -15,7 +15,7 @@ public:
 private:
     friend class RtmpConnection;
     RtmpServer(EventLoop* eventloop);
-    void AddSesion(std::string stream_path);  //每个seesion由流路径来区分
+    void AddSession(std::string stream_path);  //每个session由流路径来区分
 
     RtmpSession::Ptr GetSession(std::string stream_path);
     bool HasPublisher(std::string stream_path);

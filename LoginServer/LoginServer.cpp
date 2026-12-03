@@ -31,5 +31,5 @@ LoginServer::~LoginServer()
 
 TcpConnection::Ptr LoginServer::OnConnect(int socket)
 {
-    return std::make_shared<LoginConnection>(loop_->GetTaskSchduler().get(), socket);
+    return std::make_shared<LoginConnection>(loop_->GetTaskScheduler().get(), socket);
 }

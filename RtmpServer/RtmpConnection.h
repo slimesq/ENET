@@ -63,19 +63,20 @@ private:
     bool HandleDeleteStream();
 
     void SetPeerBandWidth();
-    void SendAcknowlegement();
+    void SendAcknowledgement();
     void SetChunkSize();
 
-    bool SendInvokeMessage(uint32_t csid, std::shared_ptr<char> playload, uint32_t playload_size);
-    bool SendNotifyMessage(uint32_t csid, std::shared_ptr<char> playload, uint32_t playload_size);
+    bool SendInvokeMessage(uint32_t csid, std::shared_ptr<char> payload, uint32_t payload_size);
+    bool SendNotifyMessage(uint32_t csid, std::shared_ptr<char> payload, uint32_t payload_size);
     bool IsKeyFrame(std::shared_ptr<char> data, uint32_t size);
     void SendRtmpChunks(uint32_t csid, RtmpMessage& rtmp_msg);
 
-    virtual bool SendMetaData(AmfObjects metaData) override;  //发送消息，通知后面的数据为元数据
+    // 将传入的元数据属性编码为 onMetaData 消息。
+    virtual bool SendMetaData(AmfObjects metaData) override;
     virtual bool SendMediaData(uint8_t type,
                                uint64_t timestamp,
-                               std::shared_ptr<char> playload,
-                               uint32_t playload_size) override;  //纯虚函数
+                               std::shared_ptr<char> payload,
+                               uint32_t payload_size) override;  //纯虚函数
 private:
     ConnectionState state_;
     std::shared_ptr<RtmpHandshake> handshake_;
@@ -85,7 +86,7 @@ private:
     std::weak_ptr<RtmpSession> rtmp_session_;
 
     uint32_t peer_width_ = 5000000;
-    uint32_t ackonwledgement_size_ = 5000000;
+    uint32_t acknowledgement_size_ = 5000000;
     uint32_t max_chunk_size_ = 128;
     uint32_t stream_id_ = 0;
 
@@ -106,5 +107,5 @@ private:
     std::shared_ptr<char> avc_sequence_header_;
     std::shared_ptr<char> aac_sequence_header_;
     uint32_t avc_sequence_header_size_ = 0;
-    uint32_t aac_sequence_header_szie_ = 0;
+    uint32_t aac_sequence_header_size_ = 0;
 };

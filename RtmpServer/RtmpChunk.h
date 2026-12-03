@@ -46,6 +46,6 @@ private:
     const int m_streamId;
     uint32_t in_chunk_size_ = 128;
     uint32_t out_chunk_size_ = 128;
-    std::map<int, RtmpMessage> rtmp_message_;
+    std::map<int, RtmpMessage> rtmp_message_;  // 按 CSID 保存当前消息的重组进度和头部上下文。
     int const KChunkMessageHeaderLength[4] = {11, 7, 3, 0};
 };

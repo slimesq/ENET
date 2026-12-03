@@ -38,7 +38,7 @@ ORMManager* ORMManager::GetInstance()
 }
 
 bool ORMManager::UserRegister(char const* name,
-                              char const* acount,
+                              char const* account,
                               char const* password,
                               char const* usercode,
                               char const* sig_server)
@@ -47,7 +47,7 @@ bool ORMManager::UserRegister(char const* name,
     auto now = std::chrono::system_clock::now();
     auto nowTimestamp =
         std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count();
-    return insertClient(name, acount, password, usercode, 0, nowTimestamp, sig_server);
+    return insertClient(name, account, password, usercode, 0, nowTimestamp, sig_server);
 }
 
 std::optional<bool> ORMManager::UserLogin(char const* _usercode)
@@ -61,7 +61,7 @@ void ORMManager::UserDestroy(char const* usercode)
 }
 
 bool ORMManager::insertClient(char const* name,
-                              char const* acount,
+                              char const* account,
                               char const* password,
                               char const* usercode,
                               int online,
@@ -75,7 +75,7 @@ bool ORMManager::insertClient(char const* name,
         "INSERT INTO clients (USER_NAME, USER_ACOUNT, USER_PASSWD, USER_CODE, USER_ONLINE, "
         "USER_RECENTLY_LOGIN, USER_SVR_MOUNT) VALUES ('%s', '%s', '%s', '%s', '%d', '%ld', '%s')",
         name,
-        acount,
+        account,
         password,
         usercode,
         online,

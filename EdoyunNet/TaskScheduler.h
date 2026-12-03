@@ -1,5 +1,5 @@
-#ifndef _TASKSCHDULER_H_
-#define _TASKSCHDULER_H_
+#ifndef ENET_TASK_SCHEDULER_H
+#define ENET_TASK_SCHEDULER_H
 #include <cstdint>
 #include "Timer.h"
 #include "Channel.h"
@@ -12,10 +12,10 @@ public:
     virtual ~TaskScheduler();
     void Start();
     void Stop();
-    TimerId AddTimer(TimerEvent const& event, uint32_t mesc);
-    void RemvoTimer(TimerId timerId);
+    TimerId AddTimer(TimerEvent const& event, uint32_t msec);
+    void RemoveTimer(TimerId timerId);
     virtual void UpdateChannel(ChannelPtr channel) {};
-    virtual void RmoveChannel(ChannelPtr& channel) {};
+    virtual void RemoveChannel(ChannelPtr& channel) {};
     virtual bool HandleEvent()
     {
         return false;

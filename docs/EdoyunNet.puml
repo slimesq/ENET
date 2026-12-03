@@ -21,7 +21,7 @@ package "TCP 服务与套接字" #EDF5FF {
         - m_connectionsMutex: mutex
         + Start(ip, port): bool
         + Stop(): void
-        + GetIPAddres(): string
+        + GetIPAddress(): string
         + GetPort(): uint16_t
         # OnConnect(fd): TcpConnection::Ptr
         # AddConnection(fd, conn): void
@@ -63,7 +63,7 @@ package "TCP 服务与套接字" #EDF5FF {
         - readCb_: ReadCallback
         - closeCb_: CloseCallback
         - disconnectCb_: DisConnectCallback
-        + GetTaskSchduler(): TaskScheduler*
+        + GetTaskScheduler(): TaskScheduler*
         + GetSocket(): int
         + IsClosed(): bool
         + SetReadCallback(cb): void
@@ -86,21 +86,21 @@ package "事件循环与定时器" #ECF9F5 {
         - threads_: vector<shared_ptr<thread>>
         + Loop(): void
         + Quit(): void
-        + GetTaskSchduler(): shared_ptr<TaskScheduler>
-        + AddTimer(event, mesc): TimerId
-        + RemvoTimer(timerId): void
+        + GetTaskScheduler(): shared_ptr<TaskScheduler>
+        + AddTimer(event, msec): TimerId
+        + RemoveTimer(timerId): void
         + UpdateChannel(channel): void
-        + RmoveChannel(channel): void
+        + RemoveChannel(channel): void
     }
 
     class "TaskScheduler\n<size:11>TaskScheduler.h / TaskScheduler.cpp</size>" as TaskScheduler {
         - is_shutdown_: atomic_bool
         + Start(): void
         + Stop(): void
-        + AddTimer(event, mesc): TimerId
-        + RemvoTimer(timerId): void
+        + AddTimer(event, msec): TimerId
+        + RemoveTimer(timerId): void
         + virtual UpdateChannel(channel): void
-        + virtual RmoveChannel(channel): void
+        + virtual RemoveChannel(channel): void
         + virtual HandleEvent(): bool
     }
 
@@ -110,7 +110,7 @@ package "事件循环与定时器" #ECF9F5 {
         - m_lastRegistrationId: uint64_t
         - channels_: unordered_map<uint64_t, ChannelPtr>
         + UpdateChannel(channel): void
-        + RmoveChannel(channel): void
+        + RemoveChannel(channel): void
         + HandleEvent(): bool
         - Update(operation, channel, registrationId) const: bool
     }
@@ -145,7 +145,7 @@ package "事件循环与定时器" #ECF9F5 {
 
     class "TimerQueue\n<size:11>Timer.h / Timer.cpp</size>" as TimerQueue {
         - m_mutex: mutex
-        + AddTimer(event, mesc): TimerId
+        + AddTimer(event, msec): TimerId
         + RemoveTimer(timerId): void
         + HandleTimerEvent(): void
         # GetTimeNow(): int64_t
@@ -154,8 +154,8 @@ package "事件循环与定时器" #ECF9F5 {
     class "Timer\n<size:11>Timer.h / Timer.cpp</size>" as Timer {
         - interval_: uint32_t
         - next_timeout_: uint64_t
-        - evenrt_callbak_: TimerEvent
-        {static} + Sleep(mesc): void
+        - event_callback_: TimerEvent
+        {static} + Sleep(msec): void
         - SetNextTimeOut(time_point): void
         - getNextTimeOut() const: int64_t
     }
@@ -212,7 +212,7 @@ Acceptor o-- "0..1" Channel : channelPtr_\n读事件触发 OnAccept()
 Acceptor ..> SocketUtil : 设置监听 fd
 
 TcpConnection -up-|> SharedBase
-TcpConnection --> TaskScheduler : task_schduler_
+TcpConnection --> TaskScheduler : task_scheduler_
 TcpConnection o-- "1" Channel : channel_\n绑定读／写／关闭／错误回调
 Channel ..> TcpConnection : m_owner\n弱引用，分派时尝试转为强引用
 TcpConnection ..> SocketUtil : 设置连接 fd
@@ -220,7 +220,7 @@ TcpConnection *-- "1" BufferReader : read_buffer_
 TcpConnection *-- "1" BufferWriter : write_buffer_
 BufferWriter *-- "0..*" Packet : buffer_
 
-EventLoop o-- "0..*" TaskScheduler : task_schdulers_
+EventLoop o-- "0..*" TaskScheduler : task_schedulers_
 EventLoop ..> EpollTaskScheduler : Loop() 创建
 EventLoop ..> Channel : 注册／移除参数
 TaskScheduler ..> Channel : 注册／移除参数
@@ -233,7 +233,7 @@ TimerQueue o-- "0..*" Timer : timers_ / events_\n任务登记与到期索引
 legend bottom left
   **关系**  实心菱形＝值成员或 unique_ptr　空心菱形＝shared_ptr 持有　实线箭头＝非拥有引用　虚线箭头＝依赖或弱引用　空心三角＝继承
   **接入**  TcpServer::Start → Acceptor::Listen → EventLoop::UpdateChannel → 第一个调度器。监听事件触发 OnAccept → TcpSocket::Accept → new_connectCb_ → TcpServer::OnConnect。
-  OnConnect 经 GetTaskSchduler 选择调度器并构造连接。TcpServer 设置断开回调并登记连接，随后由 StartEvents() 绑定弱引用并注册读事件。
+  OnConnect 经 GetTaskScheduler 选择调度器并构造连接。TcpServer 设置断开回调并登记连接，随后由 StartEvents() 绑定弱引用并注册读事件。
   **调度**  EventLoop 构造时为每个 EpollTaskScheduler 启动一个线程。TaskScheduler::Start 每轮先处理 TimerQueue，再调用虚函数 HandleEvent。
   **事件分派**  epoll_wait 返回 data.u64 中的注册 ID。调度器在锁内取得 ChannelPtr，释放锁后调用 Channel::HandleEvent()。已注销的 ID 可以直接跳过。
   连接 Channel 从 m_owner 取得强引用，使连接在本次事件分派期间保持存活。

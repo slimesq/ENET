@@ -3,10 +3,10 @@
 #include <exception>
 #include <limits>
 
-TimerId TimerQueue::AddTimer(TimerEvent const& _event, uint32_t _mesc)
+TimerId TimerQueue::AddTimer(TimerEvent const& _event, uint32_t _msec)
 {
     auto const timePoint{this->GetTimeNow()};
-    auto const timer{std::make_shared<Timer>(_event, _mesc)};
+    auto const timer{std::make_shared<Timer>(_event, _msec)};
     timer->SetNextTimeOut(timePoint);
 
     const std::lock_guard<std::mutex> lock{this->m_mutex};
@@ -75,7 +75,7 @@ void TimerQueue::HandleTimerEvent()
         std::exception_ptr callbackError;
         try
         {
-            repeat = timer->evenrt_callbak_();
+            repeat = timer->event_callback_();
         }
         catch (...)
         {

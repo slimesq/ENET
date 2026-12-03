@@ -58,7 +58,7 @@
 | `channel_` | `shared_ptr<Channel>`，保存连接 fd、关注事件与回调 |
 | `read_buffer_` | `unique_ptr<BufferReader>`，持有接收字节的 vector |
 | `write_buffer_` | `unique_ptr<BufferWriter>`，持有待发送的队列项 |
-| `task_schduler_` | 借用的调度器指针，负责该连接的事件注册 |
+| `task_scheduler_` | 借用的调度器指针，负责该连接的事件注册 |
 | `is_closed_` | 原子关闭标志，供收发和查询路径读取 |
 | `mutex_` | 用于当前代码中的部分读写、排队和关闭操作 |
 
@@ -197,13 +197,13 @@ reader 和 writer 先保持不变，再把新数据接到 writer 位置
 
 ### 4.2 栈上应答为何能留下待发送副本
 
-[SigConnection::HandleJion()](../SigServer/SigConnection.cpp) 中的 `reply_body` 是局部对象，发送入口为：
+[SigConnection::HandleJoin()](../SigServer/SigConnection.cpp) 中的 `reply_body` 是局部对象，发送入口为：
 
 ```cpp
 this->Send((char const*)&reply_body, reply_body.len);
 ```
 
-它走复制版本。即使底层第一次只接受 3 字节，`HandleJion()` 返回、局部 `reply_body` 销毁后，写队列仍保存着剩余应答所需的副本。
+它走复制版本。即使底层第一次只接受 3 字节，`HandleJoin()` 返回、局部 `reply_body` 销毁后，写队列仍保存着剩余应答所需的副本。
 
 沿主例核对数据去向：
 
@@ -336,7 +336,7 @@ this->Send((char const*)&reply_body, reply_body.len);
 先在源码中标出主例的四个位置：
 
 1. `HandleRead` 调用读缓冲，业务回调开始前释放连接锁。
-2. `SigConnection::HandleJion` 准备应答并调用复制版 `Send`。
+2. `SigConnection::HandleJoin` 准备应答并调用复制版 `Send`。
 3. `BufferWriter::Append` 保存数据，`BufferWriter::Send` 推进 `writeIndex`。
 4. `TcpConnection::HandleWrite` 根据队列是否为空更新写关注。
 

@@ -14,7 +14,7 @@
 2. 看懂握手的方向、字节数和分片等待。
 3. 用同一条 300 字节消息推演 Chunk 头、负载与消息累计进度。
 4. 学习项目使用的 AMF0 类型，运行第六节的离线样例。
-5. 对照握手与 Chunk 解析器，再沿 `HandleInvoke` 找到 `connect/createStream/publish/play`。
+5. 对照握手与 Chunk 解析器，再沿 `HandleInvoke` 阅读 `connect`、`createStream`、`publish`、`play` 和 `deleteStream`。
 6. 核对当前支持范围；媒体会话与帧分发进入阶段九后继续阅读。
 
 | 源码 | 本阶段关注点 |
@@ -26,7 +26,7 @@
 | [RtmpConnection.cpp](../RtmpServer/RtmpConnection.cpp) | 握手与 Chunk 交接、消息分派、命令处理 |
 | 客户端 [RtmpPublisher.cpp](https://github.com/slimesq/ECloudAssistant/blob/main/Pusher/rtmp/RtmpPublisher.cpp)、[RtmpConnection.cpp](https://github.com/slimesq/ECloudAssistant/blob/main/Pusher/rtmp/RtmpConnection.cpp) | 发起握手、接收结果、继续发布流程 |
 
-`playload`、`CretaeStream` 等名称保留源码拼写。采集、编解码和渲染内部仍按客户端规划学习。
+采集、编解码和渲染按客户端规划学习。
 
 理论有疑问时，查 [Adobe RTMP 原始规范（SRS 镜像）](https://ossrs.net/lts/en-us/assets/files/rtmp_specification_1.0-25a467618b92a3115bc97d4b0038b0ff.pdf)中的 Chunk Stream 第 5～7 章、Commands 文档第 3～4 章，以及 [Adobe AMF0 原始规范（SRS 镜像）](https://ossrs.net/lts/en-us/assets/files/amf0_spec_121207-ac97fd4db9408706cd816b681ca3918c.pdf)的基本类型章节。PDF 合并了多份文档，查章节时同时确认所属文档。
 
@@ -71,7 +71,7 @@ TCP 收到字节
 | 名称 | 位置与用途 | 例子 |
 | --- | --- | --- |
 | Chunk Stream ID，简称 CSID | Basic Header 中，选择头部继承和分块累计上下文 | 本讲固定用 3 |
-| Message Stream ID | Message Header 中，标识消息所属的逻辑流 | 连接命令用 0，创建流后使用返回的 ID |
+| Message Stream ID | Message Header 中，标识消息所属的逻辑流 | `connect`、`createStream` 和本项目客户端构造的 `deleteStream` 用 0，`publish` 和 `play` 使用分配的 ID |
 | transaction ID | AMF 命令负载中的 Number，用于关联请求与结果 | `createStream` 的结果回送对应请求的事务 ID |
 
 一个 Message 被拆出的多个 Chunk 使用同一个 CSID；这个 CSID 不必等于 Message Stream ID。事务 ID 也不是流 ID。
@@ -234,10 +234,11 @@ String 长度是 UTF-8 的字节数，不是字符个数，也不包含 C 字符
 
 一条命令消息的负载一般依次包含：命令名、事务 ID、命令对象，以及该命令规定的后续参数。
 
-例如，本项目解析 `play` 时需要取得流名，只有 `"play" + 1.0` 不足以表达请求。可以用下列字段顺序理解一个最小播放请求：
+例如，`play` 要提供流名，`deleteStream` 要提供数字流 ID。若 `createStream` 分配的 ID 是 7，两条命令可分别写成下面的 AMF0 字段序列。
 
 ```text
 String("play"), Number(0), Null, String("demo")
+String("deleteStream"), Number(0), Null, Number(7)
 ```
 
 这些值放在 type 20 消息的负载中，再由 Chunk 层封装。`connect` 的对象包含 `app` 等字段；`createStream` 的结果带回后续要使用的 Message Stream ID。AMF 负责表达值，具体字段含义由命令决定。
@@ -288,8 +289,8 @@ int main()
     message.length = 300;
     message.type_id = 20;
     message.stream_id = 1;
-    message.playload.reset(new char[300], std::default_delete<char[]>{});
-    std::fill_n(message.playload.get(), 300, 'x');
+    message.payload.reset(new char[300], std::default_delete<char[]>{});
+    std::fill_n(message.payload.get(), 300, 'x');
 
     RtmpChunk chunk{};
     std::array<char, 314> bytes{};
@@ -329,7 +330,7 @@ chunk_bytes=314 remaining_length=0
 continuation=C3,C3
 ```
 
-这里的 `decode(..., 1)` 表示本次取一个 AMF 值，返回值是累计计入的字节数。先保存字符串，再解析下一项数值，是因为解码器保存的是有限的当前结果，不是返回完整的参数数组。
+`decode(..., 1)` 表示本次取一个 AMF 值，返回的字节数从这次传入的指针算起。样例中两次分别返回 7 和 9，若还要读第三项，应从原负载的 `7 + 9 = 16` 处开始。[阶段九的元数据示例](阶段09_RTMP会话与媒体分发学习讲义.md)沿用同样的偏移计算。解码器只保留有限的当前结果，因此先保存字符串，再解析下一项数值。
 
 `remaining_length=0` 是当前 `CreateChunk()` 的实际行为：它递减输入消息的 `length` 直到 0。不要把这个函数当作不修改输入的序列化接口；保留原长度时，应在调用前保存所需值。
 
@@ -364,9 +365,9 @@ continuation=C3,C3
 | `PARSE_HEADER/PARSE_BODY` | 当前解析头还是当前块体 |
 | `chunk_stream_id_` | 当前块所属 CSID |
 | `rtmp_message_[csid]` | 对应 Chunk Stream 的消息与继承上下文 |
-| `index` | 当前消息已重组的负载字节数，也是下一块写入 `playload` 的偏移 |
+| `index` | 当前消息已重组的负载字节数，也是下一块写入 `payload` 的偏移 |
 | `length` | 这条 Message 的总负载长度 |
-| `playload` | 持有负载字节数组的 `shared_ptr`，输出消息时可共享同一份负载 |
+| `payload` | 持有负载字节数组的 `shared_ptr`，输出消息时可共享同一份负载 |
 | `_timestamp` | 完整消息的时间戳（毫秒），用于媒体转发与出站分块 |
 
 `Parse()` 返回值的含义：
@@ -417,7 +418,7 @@ OnRead
 
 `rtmp.h` 声明了 Abort、ACK 等常量，但这不代表当前 `HandleMessage()` 已处理所有这些消息。
 
-### 8.2 沿 connect、createStream、publish/play 阅读
+### 8.2 沿实际命令分派阅读
 
 以 `app=live`、流名 `demo` 为例：
 
@@ -427,12 +428,13 @@ OnRead
 | `createStream`，Message Stream ID=0 | 返回 `_result` 和后续使用的流 ID，并保存到连接的 `stream_id_` |
 | `publish`，使用返回的流 ID | 取流名，组成 `/live/demo`；成功分支回复 `NetStream.Publish.Start` 并登记发布者 |
 | `play`，使用返回的流 ID | 取相同资源路径；回复播放状态，并将播放器接入会话 |
+| `deleteStream`，Message Stream ID=0 | 从 AMF0 的最后一个数字参数取得目标流 ID，匹配本连接的 `stream_id_` 后进入会话清理 |
 
-`HandleInvoke()` 先解码命令名，再根据 Message Stream ID 决定分支。后续字段解析会取得流名，所以“命令名解析成功”不等于全部参数已经正确。
+`HandleInvoke()` 解码命令名后独立处理 `deleteStream`。命令名使用小写 `d`，消息头的 Message Stream ID 为 0。服务端检查事务号、命令对象与目标流 ID 的类型依次为 Number、Null、Number。`publish` 和 `play` 从参数取得流名并组成会话路径。会话移除与 TCP 关闭在阶段九继续区分。
 
 每个 `RtmpChunk` 构造时都会用原子计数分配并保存自己的流 ID。`createStream` 用 `GetStreamId()` 取得该对象的 ID，写入当前连接并回复。本讲分块样例中的 1 是手动选择的固定值。
 
-`connect` 中的控制回复顺序是：Window Acknowledgement Size、Set Peer Bandwidth、Set Chunk Size，然后 `_result`。函数 `SendAcknowlegement()` 实际发送 type 5 的窗口大小，不是 type 3 的累计字节 ACK。
+`connect` 中的控制回复顺序是：Window Acknowledgement Size、Set Peer Bandwidth、Set Chunk Size，然后 `_result`。函数 `SendAcknowledgement()` 实际发送 type 5 的窗口大小，不是 type 3 的累计字节 ACK。
 
 ### 8.3 对照客户端时，不只看状态枚举名称
 

@@ -64,12 +64,12 @@ void LoadBanceConnection::HandleMessage(BufferReader& buffer)
     switch (head->cmd)
     {
         case Login:
-            HnadleLogin(buffer);
+            HandleLogin(buffer);
             break;
-        case Minotor:
+        case Monitor:
             if (head->len >= sizeof(Monitor_body))
             {
-                this->HandleMinoterInfo(buffer);
+                this->HandleMonitorInfo(buffer);
             }
             break;
         default:
@@ -79,7 +79,7 @@ void LoadBanceConnection::HandleMessage(BufferReader& buffer)
     buffer.Retrieve(head->len);
 }
 
-void LoadBanceConnection::HnadleLogin(BufferReader& buffer)
+void LoadBanceConnection::HandleLogin(BufferReader& buffer)
 {
     LoginReply reply{};
     reply.cmd = ERROR;
@@ -104,7 +104,7 @@ void LoadBanceConnection::HnadleLogin(BufferReader& buffer)
     this->Send(reinterpret_cast<char const*>(&reply), reply.len);
 }
 
-void LoadBanceConnection::HandleMinoterInfo(BufferReader& buffer)
+void LoadBanceConnection::HandleMonitorInfo(BufferReader& buffer)
 {
     if (auto const server{this->loadbance_server_.lock()})
     {

@@ -13,8 +13,8 @@ protected:
     bool OnRead(BufferReader& buffer);
     bool IsTimeout(uint64_t timestamp);
     void HandleMessage(BufferReader& buffer);
-    void HnadleLogin(BufferReader& buffer);
-    void HandleMinoterInfo(BufferReader& buffer);
+    void HandleLogin(BufferReader& buffer);
+    void HandleMonitorInfo(BufferReader& buffer);
 
 private:
     std::weak_ptr<LoadBanceServer> loadbance_server_;

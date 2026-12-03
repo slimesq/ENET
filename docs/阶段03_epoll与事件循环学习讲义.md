@@ -177,7 +177,7 @@ I/O 回调也在这条调用链上同步执行；没有额外的业务任务队�
 | 是 | 没有关注事件 | 执行 `EPOLL_CTL_DEL`，移除表项并清空 Channel 的注册 ID |
 | 否 | 没有关注事件 | 不注册 |
 
-显式调用 `RmoveChannel()` 也会按注册 ID 找到对应的 Channel 后执行 DEL 并移除表项。方法名中的拼写按源码保留。
+显式调用 `RemoveChannel()` 也会按注册 ID 找到对应的 Channel 后执行 DEL 并移除表项。
 
 互斥锁保护 `channels_` 的查找与修改。ADD 失败时会撤回新表项。操作失败会打印提示，上层仍拿不到结果。下文的正常轨迹以相关系统调用成功为前提。
 
@@ -209,7 +209,7 @@ event.events = _channel.GetEvents();
 ```text
 Acceptor::Listen
   → EventLoop::UpdateChannel
-  → task_schdulers_[0]->UpdateChannel
+  → task_schedulers_[0]->UpdateChannel
   → epoll_ctl(ADD)
 ```
 
@@ -228,9 +228,9 @@ epoll_wait
 
 ### 5.2 新连接选择调度器，不等于立即切换线程
 
-各服务的 `OnConnect()` 调用 `EventLoop::GetTaskSchduler()`，将选中的调度器指针传给连接构造函数。派生连接构造完成后，`TcpServer` 先设置断开回调并登记连接，再调用 `StartEvents()`。该方法用 `Tie()` 绑定连接，开启读关注，最后调用所选调度器的 `UpdateChannel()`。
+各服务的 `OnConnect()` 调用 `EventLoop::GetTaskScheduler()`，将选中的调度器指针传给连接构造函数。派生连接构造完成后，`TcpServer` 先设置断开回调并登记连接，再调用 `StartEvents()`。该方法用 `Tie()` 绑定连接，开启读关注，最后调用所选调度器的 `UpdateChannel()`。
 
-`GetTaskSchduler()` 初始索引为 1，到末尾会回到 0：
+`GetTaskScheduler()` 初始索引为 1，到末尾会回到 0：
 
 | 调度器数量 | 连续调用的返回编号 |
 | --- | --- |

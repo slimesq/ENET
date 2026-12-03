@@ -18,7 +18,7 @@ LoadBanceServer::~LoadBanceServer() = default;
 TcpConnection::Ptr LoadBanceServer::OnConnect(int socket)
 {
     return std::make_shared<LoadBanceConnection>(
-        shared_from_this(), loop_->GetTaskSchduler().get(), socket);
+        shared_from_this(), loop_->GetTaskScheduler().get(), socket);
 }
 
 void LoadBanceServer::UpdateMonitor(int _fd, Monitor_body const& _info)

@@ -25,7 +25,7 @@
 | [RtmpMessage.h](../RtmpServer/RtmpMessage.h)、[RtmpChunk.cpp](../RtmpServer/RtmpChunk.cpp) | 媒体负载、时间字段和重新分块 |
 | [TcpConnection.cpp](../EdoyunNet/TcpConnection.cpp)、[BufferWriter.cpp](../EdoyunNet/BufferWriter.cpp) | 入队复制、部分写入和关闭边界 |
 
-`AddSesion`、`playload`、`has_key_frame` 等名称保留源码拼写。采集、编解码和渲染内部按客户端规划学习。
+采集、编解码和渲染按客户端规划学习。
 
 ## 2. 媒体基础只补到能解释分发
 
@@ -158,7 +158,7 @@ RtmpChunk 输出完整消息
 - AAC：SoundFormat=10，第二字节为 0。
 - AVC：FrameType=1、CodecID=7，第二字节为 0。
 
-缓存保存的是完整 RTMP 媒体负载，包含前述媒体头部，不只是单独提取的 SPS/PPS 或音频配置字段。当前 `HandleAudio/HandleVideo` 在访问 `playload[0]` 及配置判断中的 `playload[1]` 前，没有相应的最小负载长度检查；Chunk 已还原完整 Message，也不代表其媒体负载格式合法。
+缓存保存的是完整 RTMP 媒体负载，包含前述媒体头部，不只是单独提取的 SPS/PPS 或音频配置字段。当前 `HandleAudio/HandleVideo` 在访问 `payload[0]` 及配置判断中的 `payload[1]` 前，没有相应的最小负载长度检查；Chunk 已还原完整 Message，也不代表其媒体负载格式合法。
 
 ### 4.2 共享负载与复制点
 
@@ -220,12 +220,19 @@ RtmpChunk 输出完整消息
 
 ### 6.1 onMetaData 与解码配置分别检查
 
-当前 `HandleNotify()` 尝试解码 `@setDataFrame/onMetaData`，再调用会话转发。但是：
+对于以 `@setDataFrame` 开头的 type 18 消息，`HandleNotify()` 确认第二项为 `onMetaData` 后继续读取元数据对象。下列偏移从重组后的 AMF0 负载开头算起。每个短字符串包含 1 字节类型、2 字节长度和字符串内容。
 
-- `RtmpSession::SendMetaData()` 只遍历当前播放器，没有保存元数据供晚加入者回放。
-- 播放连接的 `SendMetaData(metaData)` 没有使用传入参数，而是检查并编码自己的 `meta_data_`；普通播放连接的该成员通常为空。
+```text
+偏移  0   "@setDataFrame"   1 + 2 + 13 = 16 字节
+偏移 16   "onMetaData"      1 + 2 + 10 = 13 字节
+偏移 29   {"width": 1280, "height": 720}
+```
 
-因此，元数据转发和晚加入处理尚不完整。不要把日志中出现 `onMetaData` 与收到 AAC/AVC 解码配置等同；配置缓存、AMF 元数据和普通帧是三类内容。
+第二次 `decode()` 从偏移 16 开始，返回本次消耗的 13 字节。`HandleNotify()` 将 13 加到已有的 `bytes_used`，从 `16 + 13 = 29` 继续解码，并把对象属性存入当前连接的 `meta_data_`。会话存在时，函数会把这些属性交给会话尝试转发。
+
+`RtmpSession::SendMetaData()` 把本次的属性传给当前已加入的播放连接。播放连接的 `SendMetaData(metaData)` 在连接未关闭且 `metaData` 非空时，编码 `onMetaData` 和承载这些属性的 AMF0 ECMA Array，再用该播放连接的 Message Stream ID 封装 type 18 消息并尝试发送。
+
+会话没有缓存这份元数据供晚加入者回放。实际是否收到 `onMetaData`，要在播放端核对 type 18 消息。元数据描述宽高、帧率等属性，AAC/AVC 序列头提供解码配置，普通帧则承载音视频内容。
 
 ### 6.2 从入站到出站核对时间字段
 
@@ -244,13 +251,13 @@ RtmpChunk 输出完整消息
 ### 7.1 先分清入口
 
 ```text
-RTMP 命令处理 ───────────────> HandleDeleteStream
+RTMP deleteStream → HandleInvoke → HandleDeleteStream
 TcpConnection::Close → OnClose → HandleDeleteStream
 ```
 
 阶段七信令连接上的自定义 `DELETESTREAM` 是另一条通道，不会直接调用本节的会话移除函数。
 
-标准 RTMP 命令名 `deleteStream` 与当前实现识别的 `DeleteStream` 大小写不同。当前 `HandleInvoke()` 只在 `rtmp_msg.stream_id == stream_id_` 分支识别 `DeleteStream`；Message Stream ID=0 的分支仅处理 `connect/createStream`。因此，标准工具发起停止不代表当前函数一定会执行。
+客户端和服务端统一使用命令名 `deleteStream`，消息头的 Message Stream ID 为 0。例如 `["deleteStream", 0, null, 7]` 删除的是本连接上编号为 7 的流。`HandleInvoke()` 验证末尾数字与本连接已分配的 `stream_id_` 一致后才进入清理，并沿用已有流路径。
 
 ### 7.2 1 毫秒定时器负责延迟移除 Sink
 
@@ -281,7 +288,7 @@ TcpConnection::Close → OnClose → HandleDeleteStream
 
 ### 7.4 正常停止操作仍需确认服务端是否进入清理
 
-`HandleRead()` 在 `recv()==0` 时进入 `Close → OnClose → HandleDeleteStream`；暂时不可读或读取中断不会关闭连接。按 `q`、关闭播放器或文件自然结束后，仍需确认客户端是否真的结束了 TCP 发送方向，以及服务端是否已处理到该事件。不能只用客户端窗口消失或操作返回，代替服务端清理的实际观察。
+有效的 `deleteStream` 可以先清理流，TCP 连接由连接层管理。`HandleRead()` 在 `recv()==0` 时进入 `Close → OnClose → HandleDeleteStream`，暂时不可读或读取中断则会保留连接。按 `q`、关闭播放器或文件自然结束后，分别确认服务端从哪个入口进入清理，以及预期退出的一端是否确实断开了 TCP。
 
 重新发布时，先确认延迟移除已执行。即使旧连接仍被其他强引用保留，也可以在 `RemoveSink()` 重置发布者引用后让出该位置。现有播放器的本地配置与关键帧标志会继续保留，所以还要观察新发布者的媒体是否到达并被播放。
 
@@ -347,7 +354,7 @@ ffplay -rtmp_live live "rtmp://SERVER_IP:1935/live/test"
 
 结合第七节确认：
 
-1. 客户端是否已退出，服务端是否实际进入 `Close/OnClose` 或删除流处理。
+1. 服务端是否收到有效的 `deleteStream`，或实际走到 `Close/OnClose`。若操作预期退出客户端，再确认 TCP 连接和进程是否结束。
 2. 延迟回调是否执行 `RemoveSink`，会话中是否还存在可锁定的 Sink。
 3. 后续空会话扫描是否移除路径，还是因为残留连接而保留。
 

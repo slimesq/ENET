@@ -26,10 +26,10 @@ enum ResultCode
     SUCCESSFUL,
     ERROR,
     REQUEST_TIMEOUT,
-    ALREADY_REDISTERED,
+    ALREADY_REGISTERED,
     USER_DISAPPEAR,
     ALREADY_LOGIN,
-    VERFICATE_FAILED,
+    VERIFICATION_FAILED,
 };
 
 //客户端状态
@@ -138,22 +138,22 @@ struct CreateStreamReply_body : public packet_head
         cmd = CREATESTREAM;
         len = sizeof(CreateStreamReply_body);
         result = ERROR;
-        streamAddres.fill('\0');
+        streamAddress.fill('\0');
     }
-    void SetstreamAddres(std::string const& _value)
+    void SetStreamAddress(std::string const& _value)
     {
-        protocol::setFixedString(this->streamAddres, _value);
+        protocol::setFixedString(this->streamAddress, _value);
     }
-    std::string GetstreamAddres() const
+    std::string GetStreamAddress() const
     {
-        return protocol::getFixedString(this->streamAddres);
+        return protocol::getFixedString(this->streamAddress);
     }
     void SetCode(ResultCode const code)
     {
         result = code;
     }
     ResultCode result;
-    std::array<char, 70> streamAddres;
+    std::array<char, 70> streamAddress;
 };
 
 //播放流 提供播放流地址
@@ -164,30 +164,30 @@ struct PlayStream_body : public packet_head
         cmd = PLAYSTREAM;
         len = sizeof(PlayStream_body);
         result = ERROR;
-        streamAddres.fill('\0');
+        streamAddress.fill('\0');
     }
-    void SetstreamAddres(std::string const& _value)
+    void SetStreamAddress(std::string const& _value)
     {
-        protocol::setFixedString(this->streamAddres, _value);
+        protocol::setFixedString(this->streamAddress, _value);
     }
-    std::string GetstreamAddres() const
+    std::string GetStreamAddress() const
     {
-        return protocol::getFixedString(this->streamAddres);
+        return protocol::getFixedString(this->streamAddress);
     }
     void SetCode(ResultCode const code)
     {
         result = code;
     }
     ResultCode result;
-    std::array<char, 70> streamAddres;
+    std::array<char, 70> streamAddress;
 };
 
-struct PlayStreamReplay_body : public packet_head
+struct PlayStreamReply_body : public packet_head
 {
-    PlayStreamReplay_body() : packet_head()
+    PlayStreamReply_body() : packet_head()
     {
         cmd = PLAYSTREAM;
-        len = sizeof(PlayStreamReplay_body);
+        len = sizeof(PlayStreamReply_body);
         result = ERROR;
     }
     void SetCode(ResultCode const code)
@@ -227,7 +227,7 @@ enum MouseType : uint8_t
 enum MouseKeyType : uint8_t
 {
     PRESS,
-    RELESE,
+    RELEASE,
 };
 
 //键盘消息

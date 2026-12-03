@@ -25,28 +25,28 @@ void SigConnection::DisConnected()
 void SigConnection::AddCustom(std::string const& code)
 {
     //添加客户,这个客户可能是拉流器可能是推流器
-    for (auto const& idefy : this->objectes_)
+    for (auto const& identifier : this->objects_)
     {
-        if (idefy == code)  //目标客户端已经添加
+        if (identifier == code)  //目标客户端已经添加
         {
             return;
         }
     }
-    objectes_.push_back(code);
+    objects_.push_back(code);
 }
 
-void SigConnection::RmoveCustom(std::string const& code)
+void SigConnection::RemoveCustom(std::string const& code)
 {
-    if (objectes_.empty())
+    if (objects_.empty())
     {
         return;
     }
-    objectes_.erase(std::remove(objectes_.begin(), objectes_.end(), code), objectes_.end());
-    if (objectes_.empty())
+    objects_.erase(std::remove(objects_.begin(), objects_.end(), code), objects_.end());
+    if (objects_.empty())
     {
         state_ = IDLE;  //说明当前没有控制端，自己也不是控制端
         this->conn_.reset();
-        this->streamAddres_.clear();
+        this->streamAddress_.clear();
     }
 }
 
@@ -79,7 +79,7 @@ void SigConnection::HandleMessage(BufferReader& buffer)
     switch (data->cmd)
     {
         case JOIN:
-            HandleJion(data);
+            HandleJoin(data);
             break;
         case OBTAINSTREAM:
             HandleObtainStream(data);
@@ -111,9 +111,9 @@ void SigConnection::Clear()
     }
     state_ = CLOSE;
     conn_ = nullptr;
-    this->streamAddres_.clear();
+    this->streamAddress_.clear();
     DeleteStream_body body;  //需要通知所有关心者这个删除流通知
-    for (auto iter : objectes_)
+    for (auto iter : objects_)
     {
         TcpConnection::Ptr con = ConnectionManager::GetInstance()->QueryConn(iter);
         if (con)
@@ -121,23 +121,23 @@ void SigConnection::Clear()
             auto ctrCon = std::dynamic_pointer_cast<SigConnection>(con);
             if (ctrCon)
             {
-                ctrCon->RmoveCustom(code_);
-                body.SetStreamCount(ctrCon->objectes_.size());
+                ctrCon->RemoveCustom(code_);
+                body.SetStreamCount(ctrCon->objects_.size());
                 ctrCon->Send((char const*)&body, body.len);
             }
         }
     }
-    objectes_.clear();
+    objects_.clear();
     ConnectionManager::GetInstance()->RmvConn(code_);
     printf("con size: %d\n", ConnectionManager::GetInstance()->Size());
 }
 
-void SigConnection::HandleJion(packet_head const* data)
+void SigConnection::HandleJoin(packet_head const* data)
 {
     //准备一个应答
     JoinReply_body reply_body;
     Join_body* body = (Join_body*)data;
-    if (this->IsNoJion())
+    if (this->IsNotJoined())
     {
         std::string code = body->GetId();
         TcpConnection::Ptr ptr =
@@ -151,7 +151,7 @@ void SigConnection::HandleJion(packet_head const* data)
         code_ = code;
         state_ = IDLE;
         ConnectionManager::GetInstance()->AddConn(code, shared_from_this());
-        printf("Jion count: %d\n", ConnectionManager::GetInstance()->Size());
+        printf("Join count: %d\n", ConnectionManager::GetInstance()->Size());
         reply_body.SetCode(SUCCESSFUL);
         this->Send((char const*)&reply_body, reply_body.len);
         return;
@@ -243,7 +243,7 @@ void SigConnection::DoObtainStream(packet_head const* data)
                 this->Send((char const*)&reply, reply.len);
                 break;
             case PUSHER:  //推流说明他是被控端，所以我们可以去拉流
-                if (con->GetStreamAddres().empty())  //异常
+                if (con->GetStreamAddress().empty())  //异常
                 {
                     printf("目标正在推流，但是流地址异常\n");
                     reply.SetCode(ERROR);
@@ -259,7 +259,7 @@ void SigConnection::DoObtainStream(packet_head const* data)
                     //在推流 流已经存在，就不需要重新创建流，我们只需要播放流；
                     PlayStream_body play_body;
                     play_body.SetCode(SUCCESSFUL);
-                    play_body.SetstreamAddres(con->GetStreamAddres());
+                    play_body.SetStreamAddress(con->GetStreamAddress());
                     this->Send((char const*)&play_body, play_body.len);
                 }
                 break;
@@ -279,29 +279,29 @@ void SigConnection::DoCreateStream(packet_head const* data)
 {
     PlayStream_body body;
     CreateStreamReply_body* reply = (CreateStreamReply_body*)data;
-    auto const streamAddr{reply->result == SUCCESSFUL ? reply->GetstreamAddres() : std::string{}};
-    auto const subscribers{this->objectes_};
-    for (auto const& idefy : subscribers)
+    auto const streamAddr{reply->result == SUCCESSFUL ? reply->GetStreamAddress() : std::string{}};
+    auto const subscribers{this->objects_};
+    for (auto const& identifier : subscribers)
     {
         auto const con{std::dynamic_pointer_cast<SigConnection>(
-            ConnectionManager::GetInstance()->QueryConn(idefy))};
+            ConnectionManager::GetInstance()->QueryConn(identifier))};
         if (!con || con->state_ != PULLER || con->conn_.get() != this)
         {
-            this->RmoveCustom(idefy);
+            this->RemoveCustom(identifier);
             continue;
         }
         if (streamAddr.empty())
         {
-            con->RmoveCustom(this->code_);
-            this->RmoveCustom(idefy);
+            con->RemoveCustom(this->code_);
+            this->RemoveCustom(identifier);
             body.SetCode(ERROR);
         }
         else
         {
             this->state_ = PUSHER;
-            this->streamAddres_ = streamAddr;
+            this->streamAddress_ = streamAddr;
             body.SetCode(SUCCESSFUL);
-            body.SetstreamAddres(streamAddr);
+            body.SetStreamAddress(streamAddr);
         }
         con->Send((char const*)&body, body.len);
     }

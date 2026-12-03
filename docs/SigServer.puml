@@ -27,23 +27,23 @@ package "信令连接" #EDF5FF {
     class "SigConnection\n<size:11>SigConnection.h / SigConnection.cpp</size>" as SigConnection {
         - state_: RoleState
         - code_: string
-        - streamAddres_: string
+        - streamAddress_: string
         - conn_: TcpConnection::Ptr
-        - objectes_: vector<string>
+        - objects_: vector<string>
         + IsAlive(): bool
-        + IsNoJion(): bool
+        + IsNotJoined(): bool
         + IsIdle(): bool
         + IsBusy(): bool
         + DisConnected(): void
         + AddCustom(code): void
-        + RmoveCustom(code): void
+        + RemoveCustom(code): void
         + GetRoleState(): RoleState
         + GetCode(): string
-        + GetStreamAddres(): string
+        + GetStreamAddress(): string
         # OnRead(buffer): bool
         # HandleMessage(buffer): void
         # Clear(): void
-        - HandleJion(data): void
+        - HandleJoin(data): void
         - HandleObtainStream(data): void
         - HandleCreateStream(data): void
         - HandleDeleteStream(data): void
@@ -57,9 +57,9 @@ package "信令连接" #EDF5FF {
         - connMaps_: unordered_map<string, TcpConnection::Ptr>
         - mutex_: mutex
         {static} + GetInstance(): ConnectionManager*
-        + AddConn(idefy, conn): void
-        + RmvConn(idefy): void
-        + QueryConn(idefy): TcpConnection::Ptr
+        + AddConn(identifier, conn): void
+        + RmvConn(identifier): void
+        + QueryConn(identifier): TcpConnection::Ptr
         + Size(): uint32_t
         - Close(): void
     }
@@ -100,17 +100,17 @@ package "信令协议 · define.h" as Protocol #ECF9F5 {
         class CreateStream_body <<struct>>
         class CreateStreamReply_body <<struct>> {
             result: ResultCode
-            streamAddres: array<char, 70>
-            + SetstreamAddres(str): void
-            + GetstreamAddres() const: string
+            streamAddress: array<char, 70>
+            + SetStreamAddress(str): void
+            + GetStreamAddress() const: string
         }
         class PlayStream_body <<struct>> {
             result: ResultCode
-            streamAddres: array<char, 70>
-            + SetstreamAddres(str): void
-            + GetstreamAddres() const: string
+            streamAddress: array<char, 70>
+            + SetStreamAddress(str): void
+            + GetStreamAddress() const: string
         }
-        class PlayStreamReplay_body <<struct>> {
+        class PlayStreamReply_body <<struct>> {
             result: ResultCode
         }
         class DeleteStream_body <<struct>> {
@@ -119,8 +119,8 @@ package "信令协议 · define.h" as Protocol #ECF9F5 {
 
         Join_body -[hidden]down- ObtainStream_body
         ObtainStream_body -[hidden]down- CreateStream_body
-        PlayStream_body -[hidden]down- PlayStreamReplay_body
-        PlayStreamReplay_body -[hidden]down- DeleteStream_body
+        PlayStream_body -[hidden]down- PlayStreamReply_body
+        PlayStreamReply_body -[hidden]down- DeleteStream_body
         JoinReply_body -[hidden]down- ObtainStreamReply_body
         ObtainStreamReply_body -[hidden]down- CreateStreamReply_body
     }
@@ -164,10 +164,10 @@ package "信令协议 · define.h" as Protocol #ECF9F5 {
             SUCCESSFUL
             ERROR
             REQUEST_TIMEOUT
-            ALREADY_REDISTERED
+            ALREADY_REGISTERED
             USER_DISAPPEAR
             ALREADY_LOGIN
-            VERFICATE_FAILED
+            VERIFICATION_FAILED
         }
         enum RoleState {
             IDLE
@@ -186,7 +186,7 @@ package "信令协议 · define.h" as Protocol #ECF9F5 {
         }
         enum "MouseKeyType : uint8_t" as MouseKeyType {
             PRESS
-            RELESE
+            RELEASE
         }
         Cmd -[hidden]down- RoleState
         ResultCode -[hidden]down- MouseType
@@ -216,7 +216,7 @@ packet_head <|-- ObtainStreamReply_body
 packet_head <|-- CreateStream_body
 packet_head <|-- CreateStreamReply_body
 packet_head <|-- PlayStream_body
-packet_head <|-- PlayStreamReplay_body
+packet_head <|-- PlayStreamReply_body
 packet_head <|-- DeleteStream_body
 packet_head <|-- Mouse_body
 packet_head <|-- MouseMove_body
@@ -232,7 +232,7 @@ legend bottom center
     CREATESTREAM 应答成功且地址非空时通知拉流方播放；失败时解除关联并通知拉流方。
     PULLER 已持有 conn_ 时，转发鼠标／键盘消息。
     忙碌连接收到 DELETESTREAM，或连接关闭时，清理对端关系。
-    PlayStreamReplay_body 在协议头中定义，当前服务端分发未使用。
+    PlayStreamReply_body 在协议头中定义，当前服务端分发未使用。
     协议结构体按 1 字节对齐。空心三角表示继承，空心菱形表示 shared_ptr 持有。
     本图覆盖本目录全部 9 个文件，类框列主要接口和字段。
 endlegend

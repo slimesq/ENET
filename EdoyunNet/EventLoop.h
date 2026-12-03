@@ -8,17 +8,17 @@ public:
     ~EventLoop();
     EventLoop(EventLoop const&) = delete;
     EventLoop& operator=(EventLoop const&) = delete;
-    std::shared_ptr<TaskScheduler> GetTaskSchduler();
-    TimerId AddTimer(TimerEvent const& event, uint32_t mesc);
-    void RemvoTimer(TimerId timerId);
+    std::shared_ptr<TaskScheduler> GetTaskScheduler();
+    TimerId AddTimer(TimerEvent const& event, uint32_t msec);
+    void RemoveTimer(TimerId timerId);
     void UpdateChannel(ChannelPtr channel);
-    void RmoveChannel(ChannelPtr& channel);
+    void RemoveChannel(ChannelPtr& channel);
     void Loop();
     void Quit();
 
 private:
     uint32_t num_threads_;
     uint32_t index_ = 1;
-    std::vector<std::shared_ptr<TaskScheduler>> task_schdulers_;
+    std::vector<std::shared_ptr<TaskScheduler>> task_schedulers_;
     std::vector<std::shared_ptr<std::thread>> threads_;
 };

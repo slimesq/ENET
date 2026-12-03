@@ -3,8 +3,8 @@
 #include <unistd.h>
 #include "Channel.h"
 
-TcpConnection::TcpConnection(TaskScheduler* task_schduler, int sockfd)
-    : task_schduler_(task_schduler),
+TcpConnection::TcpConnection(TaskScheduler* task_scheduler, int sockfd)
+    : task_scheduler_(task_scheduler),
       read_buffer_(new BufferReader()),
       write_buffer_(new BufferWriter(500)),
       channel_(new Channel(sockfd))
@@ -30,7 +30,7 @@ void TcpConnection::StartEvents()
     this->channel_->Tie(this->weak_from_this());
     this->channel_->EnableReading();
     this->m_eventsStarted = true;
-    this->task_schduler_->UpdateChannel(this->channel_);
+    this->task_scheduler_->UpdateChannel(this->channel_);
 }
 
 TcpConnection::~TcpConnection()
@@ -136,7 +136,7 @@ void TcpConnection::HandleWrite()
     }
     if (this->m_eventsStarted)
     {
-        this->task_schduler_->UpdateChannel(this->channel_);
+        this->task_scheduler_->UpdateChannel(this->channel_);
     }
 }
 
@@ -157,7 +157,7 @@ void TcpConnection::Close()
     if (!is_closed_)
     {
         is_closed_ = true;
-        task_schduler_->RmoveChannel(channel_);
+        task_scheduler_->RemoveChannel(channel_);
         if (closeCb_)
         {
             closeCb_(shared_from_this());

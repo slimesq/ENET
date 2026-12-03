@@ -20,31 +20,31 @@ ConnectionManager* ConnectionManager::GetInstance()
     return instance_.get();
 }
 
-void ConnectionManager::AddConn(std::string const& idefy, TcpConnection::Ptr const conn)
+void ConnectionManager::AddConn(std::string const& identifier, TcpConnection::Ptr const conn)
 {
-    if (idefy.empty())
+    if (identifier.empty())
     {
         return;
     }
     std::lock_guard<std::mutex> lock(mutex_);
-    this->connMaps_.try_emplace(idefy, conn);
+    this->connMaps_.try_emplace(identifier, conn);
 }
 
-void ConnectionManager::RmvConn(std::string const& idefy)
+void ConnectionManager::RmvConn(std::string const& identifier)
 {
-    if (idefy.empty())
+    if (identifier.empty())
     {
         return;
     }
 
     std::lock_guard<std::mutex> lock(mutex_);
-    this->connMaps_.erase(idefy);
+    this->connMaps_.erase(identifier);
 }
 
-TcpConnection::Ptr ConnectionManager::QueryConn(std::string const& idefy)
+TcpConnection::Ptr ConnectionManager::QueryConn(std::string const& identifier)
 {
     std::lock_guard<std::mutex> lock(mutex_);
-    auto it = connMaps_.find(idefy);
+    auto it = connMaps_.find(identifier);
     if (it != connMaps_.end())
     {
         return it->second;
