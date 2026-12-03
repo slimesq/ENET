@@ -14,6 +14,8 @@ public:
     RtmpHandshake(State state);
     virtual ~RtmpHandshake();
 
+    // 正值为 res_buf 中待发送的字节数，0 表示本轮无应答，-1 表示握手错误。
+    // 握手是否完成由 IsCompleted() 判断。
     int Parse(BufferReader& in_buffer, char* res_buf, uint32_t res_buf_size);
 
     bool IsCompleted() const
