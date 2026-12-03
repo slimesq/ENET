@@ -12,7 +12,7 @@ static int const RTMP_BANDWIDTH_SIZE = 0x6;
 static int const RTMP_AUDIO = 0x08;
 static int const RTMP_VIDEO = 0x09;
 static int const RTMP_NOTIFY = 0x12;
-static int const RTMP_INVOKE = 0x14;
+static int const RTMP_INVOKE = 0x14;  // AMF0 命令消息
 
 // RTMP Basic Header 的 fmt，决定 Chunk Message Header 的字段布局。
 static int const RTMP_CHUNK_TYPE_0 = 0;

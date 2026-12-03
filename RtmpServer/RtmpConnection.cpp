@@ -297,8 +297,10 @@ bool RtmpConnection::HandleVideo(RtmpMessage& rtmp_msg)
     // 例如 17 00 开头的负载是 AVC 序列头，要缓存。17 01 开头的是标记为关键帧的 AVC 数据。
     uint8_t type = RTMP_VIDEO;
     uint8_t* payload = (uint8_t*)rtmp_msg.payload.get();
-    uint8_t frame_type = (payload[0] >> 4) & 0x0f;  //获取帧类型
-    uint8_t code_id = payload[0] & 0x0f;            //视频编码ID
+    // FLV FrameType（高 4 位）：1 关键帧，2 帧间帧，3 可丢弃帧间帧（仅 H.263）
+    // 4 生成的关键帧（服务端保留），5 视频信息或命令帧
+    uint8_t frame_type = (payload[0] >> 4) & 0x0f;
+    uint8_t code_id = payload[0] & 0x0f;  // 低 4 位是视频 CodecID，7 表示 H.264。
 
     auto server = rtmp_server_.lock();
     if (!server)
@@ -348,9 +350,8 @@ bool RtmpConnection::HandleConnect()
     //应答
     AmfObjects objects;
     amf_encoder_.reset();
-    //编码结果
-    amf_encoder_.encodeString("_result", 7);
-    amf_encoder_.encodeNumber(amf_decoder_.getNumber());
+    amf_encoder_.encodeString("_result", 7);  // 成功应答命令名，7 是字符串字节数。
+    amf_encoder_.encodeNumber(amf_decoder_.getNumber());  // 回传请求的事务号。
 
     objects["fmsVer"] = AmfObject(std::string("FMS/4,5,0,297"));
     objects["capabilities"] = AmfObject(255.0);
@@ -375,10 +376,9 @@ bool RtmpConnection::HandleCreateStream()
     int stream_id = rtmp_chunk_->GetStreamId();
 
     AmfObjects objects;
-    //结果
     amf_encoder_.reset();
-    amf_encoder_.encodeString("_result", 7);
-    amf_encoder_.encodeNumber(amf_decoder_.getNumber());
+    amf_encoder_.encodeString("_result", 7);  // 成功应答命令名，7 是字符串字节数。
+    amf_encoder_.encodeNumber(amf_decoder_.getNumber());  // 回传请求的事务号。
     // 空属性表编码为 AMF0 null。
     amf_encoder_.encodeObjects(objects);
     amf_encoder_.encodeNumber(stream_id);
@@ -477,7 +477,7 @@ bool RtmpConnection::HandlePlay()
     amf_encoder_.encodeNumber(0);
     objects["level"] = AmfObject(std::string("status"));
     objects["code"] = AmfObject(std::string("NetStream.Play.Reset"));
-    objects["description"] = AmfObject(std::string("Resetting ond playing stream."));
+    objects["description"] = AmfObject(std::string("Resetting playback."));
     amf_encoder_.encodeObjects(objects);
     if (!SendInvokeMessage(RTMP_CHUNK_INVOKE_ID, amf_encoder_.data(), amf_encoder_.size()))
     {
