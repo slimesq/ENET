@@ -24,6 +24,8 @@
 | [BufferWriter.h](../EdoyunNet/BufferWriter.h)、[BufferWriter.cpp](../EdoyunNet/BufferWriter.cpp) | 队列项、两种入队方式、发送索引与返回值 |
 | [SigConnection.cpp](../SigServer/SigConnection.cpp) | 用完整 JOIN 请求及其应答串起读写路径 |
 
+<a id="foundation"></a>
+
 ### 1.1 先区分几个容易混淆的结果
 
 | 结果 | 能说明什么 |

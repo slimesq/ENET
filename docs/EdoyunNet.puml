@@ -10,9 +10,21 @@ skinparam classBackgroundColor #F8FAFC
 skinparam classBorderColor #64748B
 hide empty members
 
-package "构建与示例" #F1F5F9 {
-    class "CMakeLists.txt\n<size:11>EdoyunNet (STATIC) · PUBLIC Threads::Threads</size>\n<size:11>编译 10 个 .cpp，排除 main.cpp</size>" as Build <<artifact>>
+package "构建、配置与入口" #F1F5F9 {
+    class "CMakeLists.txt\n<size:11>EdoyunNet (STATIC) · PUBLIC Threads::Threads</size>\n<size:11>编译本目录的 .cpp，排除示例 main.cpp</size>" as Build <<artifact>>
     class "main.cpp\n<size:11>示例入口 main() · EventLoop(2)</size>" as Demo <<artifact>>
+    class "RunServer\n<size:11>ServerMain.h · 四个服务的共同入口</size>" as RunServer <<函数模板>>
+    class "ServerConfig\n<size:11>ServerConfig.h / ServerConfig.cpp</size>" as ServerConfig <<struct>> {
+        {static} + Load(path): ServerConfig
+        + loginAdvertiseIp: string
+        + signalAdvertiseIp: string
+        + loginLoadIp: string
+        + mysqlOptionsPath: string
+    }
+    class ServerEndpoint <<struct>> {
+        + ip: string
+        + port: uint16_t
+    }
     Build -[hidden]right- Demo
 }
 
@@ -85,6 +97,7 @@ package "事件循环与定时器" #ECF9F5 {
     class "EventLoop\n<size:11>EventLoop.h / EventLoop.cpp</size>" as EventLoop {
         - threads_: vector<shared_ptr<thread>>
         + Loop(): void
+        + Stop(): void
         + Quit(): void
         + GetTaskScheduler(): shared_ptr<TaskScheduler>
         + AddTimer(event, msec): TimerId
@@ -203,6 +216,10 @@ package "收发缓冲与字节序" #FFF8EA {
 
 Demo ..> EventLoop : 创建
 Demo ..> TcpServer : 创建并启停
+RunServer ..> ServerConfig : 读取 servers.conf
+RunServer ..> EventLoop : 创建并停止工作线程
+RunServer ..> TcpServer : 启停具体服务
+ServerConfig *-- "4" ServerEndpoint : load、login、signal、rtmp
 TcpServer --> EventLoop : loop_
 TcpServer *-- "1" Acceptor : acceptor_\n注册接入回调
 TcpServer o-- "0..*" TcpConnection : connects_\n设置断开回调、登记连接、调用 StartEvents()
@@ -244,12 +261,13 @@ legend bottom left
   **收发**  HandleRead 经 BufferReader::Read 调用 recv。Send 入队后尝试写入，BufferWriter::Send 调用 send，短写保留 Packet::writeIndex，队列未清空时关注写事件。
   **关闭**  TcpConnection::Close() 注销 Channel，再依次调用业务关闭回调和服务器断开回调。连接析构时关闭非负 fd。
   已由 shared_ptr 管理的连接进入 HandleWrite() 时会取得局部强引用，在释放连接锁之后再释放该引用。
+  **停机**  RunServer 收到退出信号后先调用 EventLoop::Stop()，等待工作线程并保留调度器，再停服务。EventLoop 析构时调用 Quit() 释放剩余调度器。
   **定时器**  EventLoop 把定时器操作转给第一个调度器。TimerQueue 持锁取出到期节点，释放锁后执行回调。回调返回 true 且任务仍登记时才重新排期。
   **友元**  TcpServer 可设置连接的断开回调并调用 StartEvents()，EpollTaskScheduler 可维护 Channel 的注册 ID，TimerQueue 可访问 Timer 的私有回调和超时信息。
   **别名**  ChannelPtr＝shared_ptr<Channel>，Channel::EventCallback＝function<void()>，NewConnectCallback＝function<void(int)>。
   **别名**  TimerId＝uint32_t，TimerEvent＝function<bool()>，TcpConnection::Ptr＝shared_ptr<TcpConnection>。
   **别名**  TcpConnection::ReadCallback＝function<bool(Ptr, BufferReader&)>，CloseCallback 和 DisConnectCallback 均为 function<void(Ptr)>。
   **协议辅助**  FixedString.h 提供 protocol::setFixedString / getFixedString，按固定数组边界写入和读取字符串，供登录和信令协议复用。
-  覆盖 EdoyunNet 的 24 个文件。类框列出业务接口及关键成员，构造／析构声明、#include 和完整分支留在源码中。
+  类框列出 EdoyunNet 的业务接口及关键成员，构造／析构声明、#include 和完整分支留在源码中。
 endlegend
 @enduml

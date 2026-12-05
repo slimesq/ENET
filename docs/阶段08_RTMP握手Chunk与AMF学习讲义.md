@@ -28,7 +28,9 @@
 
 采集、编解码和渲染按客户端规划学习。
 
-理论有疑问时，查 [Adobe RTMP 原始规范（SRS 镜像）](https://ossrs.net/lts/en-us/assets/files/rtmp_specification_1.0-25a467618b92a3115bc97d4b0038b0ff.pdf)中的 Chunk Stream 第 5～7 章、Commands 文档第 3～4 章，以及 [Adobe AMF0 原始规范（SRS 镜像）](https://ossrs.net/lts/en-us/assets/files/amf0_spec_121207-ac97fd4db9408706cd816b681ca3918c.pdf)的基本类型章节。PDF 合并了多份文档，查章节时同时确认所属文档。
+共同基础由下面第 2～6 节的字段说明、推演和离线样例组成。查完整定义时可选读 [Adobe RTMP 原始规范（SRS 镜像）](https://ossrs.net/lts/en-us/assets/files/rtmp_specification_1.0-25a467618b92a3115bc97d4b0038b0ff.pdf)的 Chunk Stream 第 5～7 章、Commands 第 3～4 章，以及 [Adobe AMF0 原始规范（SRS 镜像）](https://ossrs.net/lts/en-us/assets/files/amf0_spec_121207-ac97fd4db9408706cd816b681ca3918c.pdf)的基本类型章节。
+
+<a id="foundation"></a>
 
 ## 2. 先分清层次和三个 ID
 

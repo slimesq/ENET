@@ -26,6 +26,8 @@
 | [Acceptor.cpp](../EdoyunNet/Acceptor.cpp)、[TcpServer.cpp](../EdoyunNet/TcpServer.cpp) | 监听接入与新连接交接 |
 | [TcpConnection.cpp](../EdoyunNet/TcpConnection.cpp) | 连接 Channel 怎样注册到选中的调度器 |
 
+<a id="thread-foundation"></a>
+
 ### 1.1 并发知识只补当前缺口
 
 能解释下表内容时，直接进入第二节；有疑问时，先结合短片段确认对应概念。

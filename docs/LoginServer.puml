@@ -28,6 +28,8 @@ package "登录服务与连接" #EDF5FF {
         - OnConnect(socket): TcpConnection::Ptr
     }
     class "LoginConnection\n<size:11>LoginConnection.h / LoginConnection.cpp</size>" as LoginConnection {
+        - logged_in_code_: optional<string>
+        - logged_in_at_: long
         # OnRead(buffer: BufferReader&): bool
         # HandleMessage(buffer: BufferReader&): void
         # IsTimeout(timestamp): bool
@@ -207,11 +209,11 @@ legend bottom left
   **报文** OnRead 循环调用 HandleMessage；完整报文按 Cmd 分派，不完整报文保留在 BufferReader。
   **固定字段** EdoyunNet/FixedString.h 负责写入后补零，并在字段内读到首个零字节或字段末尾。16 字节 IPv4 字段的最后一字节保留为零。
   **注册** HandleRegister → IsTimeout（60 秒）→ UserLogin 查询 code → UserRegister → insertClient → 按插入结果回复。
-  **登录** HandleLogin → IsTimeout → UserLogin → 按 optional<bool> 判断是否找到用户及是否在线 → updateClient 更新离线用户 → Send LoginResult。
-  更新成功时填写 S_OK 和信令服务地址，更新失败时返回 SERVER_ERROR。失败应答的 IP 为空字符串，端口为 0。
+  **登录** 本连接已登录时先返回 ALREADY_LOGIN。其他请求依次检查时戳、查询在线标记并尝试更新离线记录。
+  更新成功时记录会话识别码和登录时间，并返回 S_OK 与信令服务地址。失败应答的 IP 为空字符串，端口为 0。
   **注销** HandleDestroy → UserDestroy → deleteClientByUsercode；数据库操作为删除 clients 中的记录。
   **数据库** GetInstance 使用 call_once 创建单例；SQL 在 ORMManager.cpp 内执行 INSERT / SELECT / UPDATE / DELETE。
-  查询只读取 USER_ONLINE，释放结果集后按值返回查询状态和在线标记。登录连接关闭时释放它占用的在线标记。
+  查询只读取 USER_ONLINE，释放结果集后按值返回查询状态和在线标记。登录连接关闭时按会话识别码和登录时间尝试清除在线标记。
   MySQL 连接参数来自 servers.conf 同目录的私有 mysql.cnf。
   **上报** LoginServer::Start 监听成功后创建 TcpClient，立即尝试上报，并注册每 1000 ms 调用 Report 的定时回调。
   SampleMemoryUsage 读取 /proc/meminfo 并用 sysinfo 换算内存用量，由 Monitor_body 上报。Stop 移除定时器。
