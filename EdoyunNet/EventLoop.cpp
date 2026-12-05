@@ -78,7 +78,7 @@ void EventLoop::Loop()
     }
 }
 
-void EventLoop::Quit()
+void EventLoop::Stop()
 {
     for (auto iter : task_schedulers_)
     {
@@ -91,6 +91,11 @@ void EventLoop::Quit()
             iter->join();
         }
     }
-    task_schedulers_.clear();
     threads_.clear();
+}
+
+void EventLoop::Quit()
+{
+    this->Stop();
+    task_schedulers_.clear();
 }

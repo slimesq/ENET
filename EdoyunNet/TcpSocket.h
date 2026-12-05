@@ -1,5 +1,6 @@
 #ifndef _TCPSOCKET_H_
 #define _TCPSOCKET_H_
+#include <cstdint>
 #include <string>
 
 class SocketUtil
@@ -22,7 +23,7 @@ public:
     TcpSocket(TcpSocket const&) = delete;
     TcpSocket& operator=(TcpSocket const&) = delete;
     int Create();
-    bool Bind(std::string ip, short port);
+    bool Bind(std::string ip, uint16_t port);
     bool Listen(int backlog);
     int Accept();
     void Close();

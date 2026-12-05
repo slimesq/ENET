@@ -60,7 +60,7 @@ int TcpSocket::Create()
     return this->sockfd_;
 }
 
-bool TcpSocket::Bind(std::string ip, short port)
+bool TcpSocket::Bind(std::string ip, uint16_t port)
 {
     if (sockfd_ == -1)
     {

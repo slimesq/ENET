@@ -1,20 +1,31 @@
+#ifndef ENET_LOGIN_REPORT_CLIENT_H
+#define ENET_LOGIN_REPORT_CLIENT_H
+
+#include <cstddef>
+#include "ServerConfig.h"
 #include "define.h"
 
 class TcpClient
 {
 public:
-    TcpClient();
-    void Create();
-    bool Connect(std::string ip, uint16_t port);
-    void Close();
+    TcpClient(const ServerEndpoint& destination, const ServerEndpoint& advertisedLogin);
     ~TcpClient();
-    void getMonitorInfo();
+    TcpClient(const TcpClient&) = delete;
+    TcpClient& operator=(const TcpClient&) = delete;
 
-protected:
-    void get_mem_usage();
-    void Send(uint8_t* data, uint32_t size);
+    void Report();
 
 private:
-    int sockfd_;
-    Monitor_body Monitor_info_;
+    void Connect();
+    bool IsConnected();
+    void Close();
+    bool SampleMemoryUsage();
+
+    const ServerEndpoint destination_;
+    Monitor_body monitor_info_{};
+    int sockfd_{-1};
+    bool connecting_{false};
+    std::size_t sent_{0};
 };
+
+#endif

@@ -3,8 +3,9 @@
 #include <chrono>
 #define TIMEOUT 60
 
-LoginConnection::LoginConnection(TaskScheduler* scheduler, int socket)
-    : TcpConnection(scheduler, socket)
+LoginConnection::LoginConnection(TaskScheduler* scheduler, int socket,
+                                 const ServerEndpoint& signalEndpoint)
+    : TcpConnection(scheduler, socket), signal_endpoint_(signalEndpoint)
 {
     this->SetReadCallback([this](std::shared_ptr<TcpConnection> conn, BufferReader& buffer) {
         return this->OnRead(buffer);
@@ -90,7 +91,7 @@ void LoginConnection::HandleRegister(packet_head const* data)
                                                     login->GetCount().c_str(),
                                                     login->GetPasswd().c_str(),
                                                     code.c_str(),
-                                                    "172.21.205.121")};
+                                                    signal_endpoint_.ip.c_str())};
             reply.resultCode = registered ? S_OK : SERVER_ERROR;
         }
         else
@@ -140,8 +141,8 @@ void LoginConnection::HandleLogin(packet_head const* data)
                 {
                     printf("login \n");
                     reply.resultCode = S_OK;
-                    reply.SetIp("172.21.205.121");
-                    reply.port = 6539;
+                    reply.SetIp(signal_endpoint_.ip);
+                    reply.port = signal_endpoint_.port;
                     printf("fanhui ip:%s\r\n", reply.GetIp().c_str());
                 }
                 else

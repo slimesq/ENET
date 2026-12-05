@@ -1,16 +1,10 @@
-#include "../EdoyunNet/EventLoop.h"
 #include "SigServer.h"
+#include "ServerMain.h"
 
-int main()
+int main(int argc, char** argv)
 {
-    EventLoop loop(1);
-    auto sig_server = SigServer::Create(&loop);
-    if (!sig_server->Start("172.21.205.121", 6539))
-    {
-        printf("sig server failed\n");
-        return 1;
-    }
-    printf("sig server success\n");
-    getchar();
-    return 0;
+    return RunServer(argc, argv, "SigSvr", 1, &ServerConfig::signal,
+                     [](EventLoop* loop, const ServerConfig&) {
+                         return SigServer::Create(loop);
+                     });
 }

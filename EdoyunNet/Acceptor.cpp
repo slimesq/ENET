@@ -24,7 +24,6 @@ int Acceptor::Listen(std::string ip, uint16_t port)
     }
     SocketUtil::SetNonBlock(fd);
     SocketUtil::SetReuseAddr(fd);
-    SocketUtil::SetReusePort(fd);
 
     if (!tcp_socket_->Bind(ip, port))
     {

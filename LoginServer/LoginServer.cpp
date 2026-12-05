@@ -1,35 +1,62 @@
 #include "LoginServer.h"
 #include "../EdoyunNet/EventLoop.h"
 #include "LoginConnection.h"
+#include "TcpClient.h"
 
-std::shared_ptr<LoginServer> LoginServer::Create(EventLoop* eventloop)
+std::shared_ptr<LoginServer> LoginServer::Create(EventLoop* eventloop, const ServerConfig& config)
 {
-    std::shared_ptr<LoginServer> server(new LoginServer(eventloop));
-    return server;
+    return std::shared_ptr<LoginServer>(new LoginServer(eventloop, config));
 }
 
-LoginServer::LoginServer(EventLoop* eventloop)
-    : TcpServer(eventloop), loop_(eventloop), client_(nullptr)
+LoginServer::LoginServer(EventLoop* eventloop, const ServerConfig& config)
+    : TcpServer(eventloop),
+      loop_(eventloop),
+      load_endpoint_{config.loginLoadIp, config.load.port},
+      advertise_ip_(config.loginAdvertiseIp),
+      signal_endpoint_{config.signalAdvertiseIp, config.signal.port}
 {
-    client_.reset(new TcpClient());
-    client_->Create();
-    if (client_->Connect("172.21.205.121", 8523))
-    {
-        client_->getMonitorInfo();
-        this->loop_->AddTimer(
-            [this]() {
-                client_->getMonitorInfo();
-                return true;
-            },
-            1000);
-    }
 }
 
 LoginServer::~LoginServer()
 {
+    this->Stop();
+}
+
+bool LoginServer::Start(std::string ip, std::uint16_t port)
+{
+    if (!TcpServer::Start(ip, port))
+    {
+        return false;
+    }
+
+    auto client{std::make_shared<TcpClient>(load_endpoint_, ServerEndpoint{advertise_ip_, port})};
+    client->Report();
+    report_timer_ = loop_->AddTimer(
+        [client]() {
+            client->Report();
+            return true;
+        },
+        1000);
+    if (report_timer_ == 0)
+    {
+        this->Stop();
+        return false;
+    }
+    return true;
+}
+
+void LoginServer::Stop()
+{
+    if (report_timer_ != 0)
+    {
+        loop_->RemoveTimer(report_timer_);
+        report_timer_ = 0;
+    }
+    TcpServer::Stop();
 }
 
 TcpConnection::Ptr LoginServer::OnConnect(int socket)
 {
-    return std::make_shared<LoginConnection>(loop_->GetTaskScheduler().get(), socket);
+    return std::make_shared<LoginConnection>(
+        loop_->GetTaskScheduler().get(), socket, signal_endpoint_);
 }

@@ -14,6 +14,8 @@ public:
     void UpdateChannel(ChannelPtr channel);
     void RemoveChannel(ChannelPtr& channel);
     void Loop();
+    // Stop worker threads while keeping their schedulers available for connection cleanup.
+    void Stop();
     void Quit();
 
 private:

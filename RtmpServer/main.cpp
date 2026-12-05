@@ -1,23 +1,15 @@
-#include <iostream>
-#include "../EdoyunNet/EventLoop.h"
 #include "RtmpServer.h"
+#include "ServerMain.h"
 
-int main()
+int main(int argc, char** argv)
 {
-    EventLoop loop(2);
-    auto rtmp_server = RtmpServer::Create(&loop);
-    rtmp_server->SetChunkSize(60000);
-    rtmp_server->SetEventCallback([](std::string type, std::string stream_path) {
-        printf("[Event]%s,stream_path%s\n", type.c_str(), stream_path.c_str());
-    });
-    if (!rtmp_server->Start("172.21.205.121", 1935))
-    {
-        printf("rtmp server failed\n");
-        return 1;
-    }
-    printf("rtmp server success\n");
-    while (1)
-    {
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    }
+    return RunServer(argc, argv, "RtmpSvr", 2, &ServerConfig::rtmp,
+                     [](EventLoop* loop, const ServerConfig&) {
+                         auto server{RtmpServer::Create(loop)};
+                         server->SetChunkSize(60000);
+                         server->SetEventCallback([](std::string type, std::string stream_path) {
+                             std::cout << "[Event]" << type << ",stream_path" << stream_path << '\n';
+                         });
+                         return server;
+                     });
 }

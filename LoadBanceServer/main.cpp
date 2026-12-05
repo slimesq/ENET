@@ -1,18 +1,10 @@
-
-#include <stdio.h>
 #include "LoadBanceServer.h"
-#include "../EdoyunNet/EventLoop.h"
+#include "ServerMain.h"
 
-int main()
+int main(int argc, char** argv)
 {
-    EventLoop loop(1);
-    auto loadServer = LoadBanceServer::Create(&loop);
-    if (!loadServer->Start("172.21.205.121", 8523))
-    {
-        printf("LoadBanceServer server failed\n");
-        return 1;
-    }
-    printf("LoadBanceServer server successful\n");
-    getchar();
-    return 0;
+    return RunServer(argc, argv, "LoadBanceSvr", 1, &ServerConfig::load,
+                     [](EventLoop* loop, const ServerConfig&) {
+                         return LoadBanceServer::Create(loop);
+                     });
 }

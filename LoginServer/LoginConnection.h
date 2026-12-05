@@ -1,10 +1,11 @@
 #include "../EdoyunNet/TcpConnection.h"
+#include "ServerConfig.h"
 #include "define.h"
 
 class LoginConnection : public TcpConnection
 {
 public:
-    LoginConnection(TaskScheduler* scheduler, int socket);
+    LoginConnection(TaskScheduler* scheduler, int socket, const ServerEndpoint& signalEndpoint);
     ~LoginConnection();
 
 protected:
@@ -16,4 +17,5 @@ private:
     void HandleRegister(packet_head const* data);
     void HandleLogin(packet_head const* data);
     void HandleDestroy(packet_head const* data);
+    const ServerEndpoint signal_endpoint_;
 };

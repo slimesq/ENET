@@ -2,7 +2,7 @@
 
 ECloudAssistant 的 Linux 服务端源码，迁移自 `GOICDZDYLMRXH9QB_20250515144010A008.rar` 中的 `ENET/`。归档自带的旧 `build/` 产物没有迁入。
 
-| 模块 | 可执行文件 | 职责 | 源码中的监听端口 |
+| 模块 | 可执行文件 | 职责 | 默认监听端口 |
 | --- | --- | --- | --- |
 | `LoadBanceServer` | `LoadBanceSvr` | 选择登录服务器 | 8523 |
 | `LoginServer` | `LoginSvr` | MySQL 用户查询，返回信令服务器地址 | 9867 |
@@ -14,7 +14,7 @@ ECloudAssistant 的 Linux 服务端源码，迁移自 `GOICDZDYLMRXH9QB_20250515
 
 ## 构建
 
-`ENET` 需要在 Linux 上编译和运行；Windows 本机的 CMake 预设被禁用。若在 Windows 的 VS Code 中打开此目录，按 `Ctrl+Shift+B` 会通过 SSH 把源码同步到 Linux 虚拟机并构建。默认目标为 `bit@192.168.32.129`，也可设置 `ENET_REMOTE_HOST` 环境变量。首次构建若缺 MariaDB 开发文件，脚本会在虚拟机用户的缓存目录下载并解包，不修改系统安装。生成的程序位于虚拟机的 `~/.cache/enet-vscode-build/ENET/build/make-debug/bin/`。
+`ENET` 在 Linux 上编译和运行。使用 Windows 上的 VS Code 时，通过 Remote-SSH 或 Remote-WSL 打开 Linux 上的仓库。按 `Ctrl+Shift+B` 会在当前仓库运行 `scripts/build-linux.sh`，产物位于 `build/make-debug/bin/`。缺少 MariaDB 客户端开发文件时，脚本会在 Linux 用户的缓存目录下载并解包所需依赖。
 
 在 Linux 环境中准备 CMake、Ninja、支持 C++17 的编译器、线程库，以及 MySQL 或 MariaDB 客户端开发文件，然后运行：
 
@@ -27,16 +27,49 @@ Release 使用 `linux-release` 预设。没有 Ninja 时可改用 `linux-make-de
 
 若只需先编译不依赖数据库的三个服务，可在配置时使用 `-DENET_BUILD_LOGIN_SERVER=OFF`，例如 `cmake --preset linux-make-debug -DENET_BUILD_LOGIN_SERVER=OFF`。完整登录链仍需要 `LoginSvr`。
 
-`LoginSvr` 启动前需要设置 `ENET_DB_PASSWORD`；源码仍以本机 MySQL、`root` 用户和 `users` 数据库为默认连接目标。数据库表结构和运行数据没有包含在归档中。
+## 配置与启停
 
-`LoadBanceSvr` 只监听 8523；9867 由独立的 `LoginSvr` 监听。负载服务依赖登录服务上报监控信息，尚未完成实际运行与协议联调。
+四个服务共用 [config/servers.conf](config/servers.conf)。每组 `listen_ip` 和 `listen_port` 决定该服务的 IPv4 监听地址和端口。默认监听 `127.0.0.1`，适合在同一台机器上测试。局域网联调时使用实际网卡地址或 `0.0.0.0`，并把 `login.advertise_ip` 和 `signal.advertise_ip` 填成 Windows 客户端能访问的地址。登录服务上报的端口来自 `login.listen_port`，登录成功返回的信令端口来自 `signal.listen_port`。
 
-## 已验证范围
+配置文件使用 `key = value` 格式，`#` 后写注释。每个监听端口应在 `1` 到 `65535` 之间，同一监听地址上的各服务使用不同的端口。
 
-迁移后已在 Ubuntu 22.04、CMake 3.22、G++ 11.4 上编译通过 `EdoyunNet`、`LoadBanceSvr`、`LoginSvr`、`SigSvr` 和 `RtmpSvr`。构建验证所用的 MariaDB 开发文件仅解包在临时目录，没有改动主机的系统安装。尚未启动服务，也没有验证数据库表结构、协议兼容或客户端联调。
+| 配置项 | 用途 |
+| --- | --- |
+| `load.listen_ip` / `load.listen_port` | 负载服务监听地址和端口 |
+| `login.listen_ip` / `login.listen_port` | 登录服务监听地址和端口 |
+| `signal.listen_ip` / `signal.listen_port` | 信令服务监听地址和端口 |
+| `rtmp.listen_ip` / `rtmp.listen_port` | RTMP 服务监听地址和端口 |
+| `login.advertise_ip` / `signal.advertise_ip` | 告知客户端的真实地址。监听 `0.0.0.0` 时必填，否则可省略并使用对应的监听地址 |
+| `login.load_ip` | 登录服务连接负载的 IPv4 地址。省略时使用 `load.listen_ip`，负载监听 `0.0.0.0` 时默认连接本机 `127.0.0.1` |
+
+构建完成后，在 Linux 仓库根目录运行以下命令。
+
+```sh
+./scripts/services.sh start
+./scripts/services.sh status
+./scripts/services.sh stop
+```
+
+脚本按负载、登录、信令、RTMP 的顺序启动，按相反顺序停止。默认运行记录和服务日志保存在 `build/service-runtime/`。处理登录业务前，在启动 `LoginSvr` 的终端环境中设置 `ENET_DB_PASSWORD`。登录服务首次处理数据库业务时才连接本机 MySQL 的 `root` 用户和 `users` 数据库。
+
+单独管理一个服务时，在动作后加 `load`、`login`、`signal` 或 `rtmp`。也可直接在前台运行可执行文件，按 `Ctrl+C` 退出。
+
+```sh
+./scripts/services.sh start signal
+./scripts/services.sh stop signal
+./build/ninja-debug/bin/SigSvr config/servers.conf
+```
+
+前台运行时，省略路径会从当前目录读取 `config/servers.conf`。脚本以仓库内的配置为默认值，也可用 `--config FILE` 指定另一份完整配置，用 `--bin-dir DIR` 指定构建产物所在的 `bin/` 目录。重启服务会重新读取配置。
+
+```sh
+./scripts/services.sh start --config /path/to/servers.conf --bin-dir build/make-debug/bin
+```
+
+`status` 和 `stop` 按脚本记录查找进程。通过 `--state-dir DIR` 指定独立运行目录时，后续管理这组进程也要使用同一目录。
 
 ## 与客户端联调前
 
-服务端入口与内部连接地址目前写为 `172.21.205.121`，ECloudAssistant 客户端中的负载及 RTMP 地址写为 `192.168.31.30`。应先统一地址、核对两端协议结构体，再验证四个服务的启动顺序和运行结果。编译成功本身不代表整套远程控制链已经通过联调。
+在 Windows 的 `ECloudAssistant.exe` 同级目录下编辑 `config/servers.conf`。将 `load.ip`、`load.port` 指向负载服务，将 `rtmp.ip`、`rtmp.port` 指向 RTMP 服务。使用 Windows 能访问的 IPv4 和端口，保存后重启客户端。登录和信令入口由服务端按上述配置发送给客户端。
 
 本项目的分阶段学习路线、源码阅读顺序、实验与验收标准见 [项目学习规划](docs/项目学习规划.md)，其中也列出了 ECloudAssistant 客户端的对应阅读入口。
