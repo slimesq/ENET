@@ -3,6 +3,9 @@
 #include "LoginConnection.h"
 #include "TcpClient.h"
 
+#include <fstream>
+#include <stdexcept>
+
 std::shared_ptr<LoginServer> LoginServer::Create(EventLoop* eventloop, const ServerConfig& config)
 {
     return std::shared_ptr<LoginServer>(new LoginServer(eventloop, config));
@@ -13,7 +16,8 @@ LoginServer::LoginServer(EventLoop* eventloop, const ServerConfig& config)
       loop_(eventloop),
       load_endpoint_{config.loginLoadIp, config.load.port},
       advertise_ip_(config.loginAdvertiseIp),
-      signal_endpoint_{config.signalAdvertiseIp, config.signal.port}
+      signal_endpoint_{config.signalAdvertiseIp, config.signal.port},
+      mysql_options_path_(config.mysqlOptionsPath)
 {
 }
 
@@ -24,6 +28,10 @@ LoginServer::~LoginServer()
 
 bool LoginServer::Start(std::string ip, std::uint16_t port)
 {
+    if (!std::ifstream(mysql_options_path_))
+    {
+        throw std::runtime_error("cannot open MySQL configuration file: " + mysql_options_path_);
+    }
     if (!TcpServer::Start(ip, port))
     {
         return false;
@@ -58,5 +66,5 @@ void LoginServer::Stop()
 TcpConnection::Ptr LoginServer::OnConnect(int socket)
 {
     return std::make_shared<LoginConnection>(
-        loop_->GetTaskScheduler().get(), socket, signal_endpoint_);
+        loop_->GetTaskScheduler().get(), socket, signal_endpoint_, mysql_options_path_);
 }

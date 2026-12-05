@@ -1,14 +1,27 @@
 #include "LoginConnection.h"
 #include "ORMManager.h"
 #include <chrono>
+#include <cstdio>
+#include <exception>
 #define TIMEOUT 60
 
 LoginConnection::LoginConnection(TaskScheduler* scheduler, int socket,
-                                 const ServerEndpoint& signalEndpoint)
-    : TcpConnection(scheduler, socket), signal_endpoint_(signalEndpoint)
+                                 const ServerEndpoint& signalEndpoint,
+                                 const std::string& mysqlOptionsPath)
+    : TcpConnection(scheduler, socket),
+      signal_endpoint_(signalEndpoint),
+      mysql_options_path_(mysqlOptionsPath)
 {
-    this->SetReadCallback([this](std::shared_ptr<TcpConnection> conn, BufferReader& buffer) {
-        return this->OnRead(buffer);
+    this->SetReadCallback([this](std::shared_ptr<TcpConnection>, BufferReader& buffer) {
+        try
+        {
+            return this->OnRead(buffer);
+        }
+        catch (const std::exception& error)
+        {
+            std::fprintf(stderr, "LoginSvr: %s\n", error.what());
+            return false;
+        }
     });
 }
 
@@ -83,7 +96,7 @@ void LoginConnection::HandleRegister(packet_head const* data)
     {
         std::string code = login->GetCode();
         //通过数据库来查询code是否存在
-        auto* const orm{ORMManager::GetInstance()};
+        auto* const orm{ORMManager::GetInstance(mysql_options_path_)};
         auto const online{orm->UserLogin(code.c_str())};
         if (!online.has_value())  //未注册
         {
@@ -117,7 +130,7 @@ void LoginConnection::HandleLogin(packet_head const* data)
         //我们需要判断用户是否存在
         std::string code = login->GetCode();
         //通过数据库来查询code是否存在
-        auto* const orm{ORMManager::GetInstance()};
+        auto* const orm{ORMManager::GetInstance(mysql_options_path_)};
         auto const online{orm->UserLogin(code.c_str())};
         if (!online.has_value())  //用户未注册
         {
@@ -160,5 +173,5 @@ void LoginConnection::HandleDestroy(packet_head const* data)
 {
     //注销
     UserDestroy* destroy = (UserDestroy*)data;
-    ORMManager::GetInstance()->UserDestroy(destroy->GetCode().c_str());
+    ORMManager::GetInstance(mysql_options_path_)->UserDestroy(destroy->GetCode().c_str());
 }

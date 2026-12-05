@@ -5,7 +5,8 @@
 class LoginConnection : public TcpConnection
 {
 public:
-    LoginConnection(TaskScheduler* scheduler, int socket, const ServerEndpoint& signalEndpoint);
+    LoginConnection(TaskScheduler* scheduler, int socket, const ServerEndpoint& signalEndpoint,
+                    const std::string& mysqlOptionsPath);
     ~LoginConnection();
 
 protected:
@@ -18,4 +19,5 @@ private:
     void HandleLogin(packet_head const* data);
     void HandleDestroy(packet_head const* data);
     const ServerEndpoint signal_endpoint_;
+    const std::string mysql_options_path_;
 };

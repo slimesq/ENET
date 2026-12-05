@@ -10,7 +10,7 @@ class ORMManager
 {
 public:
     ~ORMManager();
-    static ORMManager* GetInstance();  //全局实例
+    static ORMManager* GetInstance(const std::string& mysqlOptionsPath);  //全局实例
     bool UserRegister(char const* name,
                       char const* account,
                       char const* password,
@@ -32,7 +32,7 @@ protected:
     std::optional<bool> selectClientByUsercode(char const* _usercode);
 
 private:
-    ORMManager();
+    explicit ORMManager(const std::string& mysqlOptionsPath);
     MYSQL mysql_;
 
 private:

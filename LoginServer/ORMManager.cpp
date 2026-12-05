@@ -1,25 +1,25 @@
 #include "ORMManager.h"
 #include <chrono>
-#include <cstdlib>
 #include <stdexcept>
 
 std::unique_ptr<ORMManager> ORMManager::instance_ = nullptr;
 
-ORMManager::ORMManager()
+ORMManager::ORMManager(const std::string& mysqlOptionsPath)
 {
-    //初始化mysql
-    mysql_init(&mysql_);
-
-    //连接数据库
-    char const* password = std::getenv("ENET_DB_PASSWORD");
-    if (password == nullptr)
+    std::unique_ptr<MYSQL, decltype(&mysql_close)> connection(mysql_init(&mysql_), &mysql_close);
+    if (!connection)
     {
-        throw std::runtime_error("ENET_DB_PASSWORD is not set");
+        throw std::runtime_error("cannot initialize MySQL client");
     }
-    if (mysql_real_connect(&mysql_, "127.0.0.1", "root", password, "users", 3306, NULL, 0) == NULL)
+    if (mysql_options(connection.get(), MYSQL_READ_DEFAULT_FILE, mysqlOptionsPath.c_str()) != 0)
     {
-        throw std::runtime_error(mysql_error(&mysql_));
+        throw std::runtime_error("cannot set MySQL option file: " + mysqlOptionsPath);
     }
+    if (!mysql_real_connect(connection.get(), nullptr, nullptr, nullptr, nullptr, 0, nullptr, 0))
+    {
+        throw std::runtime_error(mysql_error(connection.get()));
+    }
+    connection.release();
     printf("连接成功\n");
 }
 
@@ -28,11 +28,11 @@ ORMManager::~ORMManager()
     mysql_close(&mysql_);
 }
 
-ORMManager* ORMManager::GetInstance()
+ORMManager* ORMManager::GetInstance(const std::string& mysqlOptionsPath)
 {
     static std::once_flag flag;
-    std::call_once(flag, [&]() {
-        instance_.reset(new ORMManager());  //只会创建一次
+    std::call_once(flag, [&mysqlOptionsPath]() {
+        instance_.reset(new ORMManager(mysqlOptionsPath));  //只会创建一次
     });
     return instance_.get();
 }

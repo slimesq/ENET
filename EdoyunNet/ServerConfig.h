@@ -19,6 +19,7 @@ struct ServerConfig
     std::string loginAdvertiseIp;
     std::string signalAdvertiseIp;
     std::string loginLoadIp;
+    std::string mysqlOptionsPath;
 
     static ServerConfig Load(const std::string& path);
 };

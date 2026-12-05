@@ -20,6 +20,7 @@ private:
     const ServerEndpoint load_endpoint_;
     const std::string advertise_ip_;
     const ServerEndpoint signal_endpoint_;
+    const std::string mysql_options_path_;
     TimerId report_timer_{0};
 };
 

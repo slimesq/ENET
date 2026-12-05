@@ -29,7 +29,7 @@ Release 使用 `linux-release` 预设。没有 Ninja 时可改用 `linux-make-de
 
 ## 配置与启停
 
-四个服务共用 [config/servers.conf](config/servers.conf)。每组 `listen_ip` 和 `listen_port` 决定该服务的 IPv4 监听地址和端口。默认监听 `127.0.0.1`，适合在同一台机器上测试。局域网联调时使用实际网卡地址或 `0.0.0.0`，并把 `login.advertise_ip` 和 `signal.advertise_ip` 填成 Windows 客户端能访问的地址。登录服务上报的端口来自 `login.listen_port`，登录成功返回的信令端口来自 `signal.listen_port`。
+四个服务共用 [config/servers.conf](config/servers.conf)。每组 `listen_ip` 和 `listen_port` 决定该服务的 IPv4 监听地址和端口。仓库配置使用 Ubuntu 联调机的 `192.168.31.74`。换机器时使用实际网卡地址，同机测试可用 `127.0.0.1`。登录或信令服务监听 `0.0.0.0` 时，需要填写对应的 `advertise_ip`；监听具体地址时，省略该项会通告监听地址。登录服务上报的端口来自 `login.listen_port`，登录成功返回的信令端口来自 `signal.listen_port`。
 
 配置文件使用 `key = value` 格式，`#` 后写注释。每个监听端口应在 `1` 到 `65535` 之间，同一监听地址上的各服务使用不同的端口。
 
@@ -50,7 +50,17 @@ Release 使用 `linux-release` 预设。没有 Ninja 时可改用 `linux-make-de
 ./scripts/services.sh stop
 ```
 
-脚本按负载、登录、信令、RTMP 的顺序启动，按相反顺序停止。默认运行记录和服务日志保存在 `build/service-runtime/`。处理登录业务前，在启动 `LoginSvr` 的终端环境中设置 `ENET_DB_PASSWORD`。登录服务首次处理数据库业务时才连接本机 MySQL 的 `root` 用户和 `users` 数据库。
+脚本按负载、登录、信令、RTMP 的顺序启动，按相反顺序停止。默认运行记录和服务日志保存在 `build/service-runtime/`。
+
+启动 `LoginSvr` 前，在 `servers.conf` 同目录创建私有的 `mysql.cnf`，并填写 `[client]` 中的 `host`、`port`、`user`、`password`、`database`。仓库默认路径已加入 `.gitignore`。
+
+```sh
+test -e config/mysql.cnf || install -m 600 config/mysql.cnf.example config/mysql.cnf
+```
+
+以上命令用于首次创建文件。使用自定义 `--config` 路径时，把 `mysql.cnf` 放在所选 `servers.conf` 旁边。登录服务启动时检查文件是否可读，首次处理数据库业务时才连接 MySQL。修改连接配置后重启 `login` 服务。
+
+若 MariaDB 客户端库从缓存目录解包并提示找不到认证插件，在 `[client]` 中用 `plugin-dir` 指定解包后的插件目录。用引号包住含有 `#` 等特殊字符的密码。
 
 单独管理一个服务时，在动作后加 `load`、`login`、`signal` 或 `rtmp`。也可直接在前台运行可执行文件，按 `Ctrl+C` 退出。
 

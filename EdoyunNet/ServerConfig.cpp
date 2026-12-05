@@ -2,6 +2,7 @@
 
 #include <arpa/inet.h>
 #include <charconv>
+#include <filesystem>
 #include <fstream>
 #include <stdexcept>
 #include <string_view>
@@ -171,5 +172,7 @@ ServerConfig ServerConfig::Load(const std::string& path)
     config.signalAdvertiseIp = reader.AdvertiseIp("signal.advertise_ip", config.signal.ip);
     config.loginLoadIp =
         reader.Ip("login.load_ip", false, config.load.ip == AnyIp ? "127.0.0.1" : config.load.ip);
+    config.mysqlOptionsPath =
+        std::filesystem::absolute(std::filesystem::path(path).parent_path() / "mysql.cnf").string();
     return config;
 }

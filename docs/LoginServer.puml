@@ -49,7 +49,7 @@ package "数据库访问" #ECF9F5 {
     class "ORMManager\n<size:11>ORMManager.h / ORMManager.cpp</size>" as ORMManager {
         {static} - instance_: unique_ptr<ORMManager>
         - mysql_: MYSQL
-        {static} + GetInstance(): ORMManager*
+        {static} + GetInstance(mysqlOptionsPath: const std::string&): ORMManager*
         + UserRegister(...): bool
         + UserLogin(usercode): std::optional<bool>
         + UserDestroy(usercode): void
@@ -176,7 +176,7 @@ LoginServer *-- "1" TcpClient : client_
 LoginServer ..> LoginConnection : OnConnect() 创建
 LoginServer ..> TaskScheduler : GetTaskScheduler().get()
 LoginConnection ..> BufferReader : 帧完整性检查 / Retrieve
-LoginConnection ..> ORMManager : GetInstance() · 请求处理
+LoginConnection ..> ORMManager : GetInstance(mysqlOptionsPath) · 请求处理
 LoginConnection ..> Requests : HandleMessage() 按 Cmd 分派
 LoginConnection ..> Replies : Send(reply, reply.len)
 LoginConnection ..> Cmd : Login / Register / Destroy
@@ -211,7 +211,7 @@ legend bottom left
   **注销** HandleDestroy → UserDestroy → deleteClientByUsercode；数据库操作为删除 clients 中的记录。
   **数据库** GetInstance 使用 call_once 创建单例；SQL 在 ORMManager.cpp 内执行 INSERT / SELECT / UPDATE / DELETE。
   查询只读取 USER_ONLINE，释放结果集后按值返回查询状态和在线标记。
-  密码来自 ENET_DB_PASSWORD；连接参数由源码配置，省略具体值。该目录没有独立 SQL 或配置文件。
+  MySQL 连接参数来自 servers.conf 同目录的私有 mysql.cnf。
   **上报** LoginServer 构造时创建 TcpClient；连接成功后立即上报，并通过 AddTimer 每 1000 ms 再次上报。
   get_mem_usage 每次读取 /proc/meminfo 并调用 sysinfo，按 mem_unit 换算总量，再用 Monitor_body 上报。
   定时回调返回 true 以重复执行。
