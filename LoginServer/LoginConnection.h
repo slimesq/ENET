@@ -1,6 +1,7 @@
 #include "../EdoyunNet/TcpConnection.h"
 #include "ServerConfig.h"
 #include "define.h"
+#include <optional>
 
 class LoginConnection : public TcpConnection
 {
@@ -20,4 +21,6 @@ private:
     void HandleDestroy(packet_head const* data);
     const ServerEndpoint signal_endpoint_;
     const std::string mysql_options_path_;
+    std::optional<std::string> logged_in_code_;
+    long logged_in_at_{};
 };

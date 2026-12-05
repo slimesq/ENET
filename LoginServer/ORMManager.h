@@ -25,7 +25,7 @@ public:
                       int online,
                       long recently_login,
                       char const* sig_server);
-    bool updateClient(std::string const& _usercode, long _recentlyLogin);
+    bool updateClient(const std::string& userCode, long loginTime, bool online = true);
 
 protected:
     void deleteClientByUsercode(char const* usercode);

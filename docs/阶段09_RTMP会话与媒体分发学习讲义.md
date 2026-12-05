@@ -308,7 +308,7 @@ ffprobe -v error -show_entries "stream=index,codec_type,codec_name" -of default=
 
 确认第一路视频的 `codec_name=h264`、第一路音频的 `codec_name=aac`。MP4 后缀不能替代这项检查；下面两个 `-map` 都要求对应流确实存在。文件不符合时优先换一个已有的合适文件，不增加采集或转码编程任务。参数参考 [ffprobe 文档](https://ffmpeg.org/ffprobe.html#Main-options)。
 
-在 ENET 仓库根目录运行 `./scripts/services.sh start rtmp`。核对 [servers.conf](../config/servers.conf) 的 `rtmp.listen_ip` 与 `rtmp.listen_port`，当前联调配置为 `192.168.31.74:1935`。推拉流工具位于其他机器时，按实际网络填写服务地址；若修改端口，同时替换后面 URL 中的 `1935`。实验结束后运行 `./scripts/services.sh stop rtmp`。
+在 ENET 仓库根目录运行 `./scripts/services.sh start rtmp`。核对 [servers.conf](../config/servers.conf) 的 `rtmp.listen_ip` 与 `rtmp.listen_port`。推拉流 URL 使用工具能连通的服务地址；若修改端口，同时替换后面 URL 中的 `1935`。实验结束后运行 `./scripts/services.sh stop rtmp`。
 
 ### 8.2 发布与播放使用同一个 URL
 

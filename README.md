@@ -29,7 +29,7 @@ Release 使用 `linux-release` 预设。没有 Ninja 时可改用 `linux-make-de
 
 ## 配置与启停
 
-四个服务共用 [config/servers.conf](config/servers.conf)。每组 `listen_ip` 和 `listen_port` 决定该服务的 IPv4 监听地址和端口。仓库配置使用 Ubuntu 联调机的 `192.168.31.74`。换机器时使用实际网卡地址，同机测试可用 `127.0.0.1`。登录或信令服务监听 `0.0.0.0` 时，需要填写对应的 `advertise_ip`；监听具体地址时，省略该项会通告监听地址。登录服务上报的端口来自 `login.listen_port`，登录成功返回的信令端口来自 `signal.listen_port`。
+四个服务共用 [config/servers.conf](config/servers.conf)。换机器时将 `listen_ip` 改为该机的网卡地址，同机测试可用 `127.0.0.1`。登录和信令通告使用对应的监听端口。
 
 配置文件使用 `key = value` 格式，`#` 后写注释。每个监听端口应在 `1` 到 `65535` 之间，同一监听地址上的各服务使用不同的端口。
 
@@ -42,25 +42,34 @@ Release 使用 `linux-release` 预设。没有 Ninja 时可改用 `linux-make-de
 | `login.advertise_ip` / `signal.advertise_ip` | 告知客户端的真实地址。监听 `0.0.0.0` 时必填，否则可省略并使用对应的监听地址 |
 | `login.load_ip` | 登录服务连接负载的 IPv4 地址。省略时使用 `load.listen_ip`，负载监听 `0.0.0.0` 时默认连接本机 `127.0.0.1` |
 
-构建完成后，在 Linux 仓库根目录运行以下命令。
+### 登录服务配置
+
+首次启动 `LoginSvr` 前，在 `servers.conf` 同目录创建权限为 `600` 的 `mysql.cnf`。仓库默认路径是 `config/mysql.cnf`。
+
+```ini
+[client]
+host = 127.0.0.1
+port = 3306
+user = root
+password = ""
+database = users
+```
+
+按实际环境填写连接参数和密码。修改数据库配置后重启 `login` 服务。
+
+`LoginSvr` 会从当前加载的 MariaDB 客户端库旁查找 Debian 布局的认证插件。自定义目录仍可通过 `plugin-dir` 或环境变量 `MARIADB_PLUGIN_DIR` 指定。
+
+### 启动、查看与停止
+
+构建完成后，`--bin-dir` 指向本次构建的产物目录。下例使用 `linux-debug` 预设。通过 VS Code 的 `Ctrl+Shift+B` 构建时，改用 `build/make-debug/bin`。
 
 ```sh
-./scripts/services.sh start
+./scripts/services.sh start --bin-dir build/ninja-debug/bin
 ./scripts/services.sh status
 ./scripts/services.sh stop
 ```
 
-脚本按负载、登录、信令、RTMP 的顺序启动，按相反顺序停止。默认运行记录和服务日志保存在 `build/service-runtime/`。
-
-启动 `LoginSvr` 前，在 `servers.conf` 同目录创建私有的 `mysql.cnf`，并填写 `[client]` 中的 `host`、`port`、`user`、`password`、`database`。仓库默认路径已加入 `.gitignore`。
-
-```sh
-test -e config/mysql.cnf || install -m 600 config/mysql.cnf.example config/mysql.cnf
-```
-
-以上命令用于首次创建文件。使用自定义 `--config` 路径时，把 `mysql.cnf` 放在所选 `servers.conf` 旁边。登录服务启动时检查文件是否可读，首次处理数据库业务时才连接 MySQL。修改连接配置后重启 `login` 服务。
-
-若 MariaDB 客户端库从缓存目录解包并提示找不到认证插件，在 `[client]` 中用 `plugin-dir` 指定解包后的插件目录。用引号包住含有 `#` 等特殊字符的密码。
+脚本按负载、登录、信令、RTMP 的顺序启动，按相反顺序停止。默认运行记录和日志在 `build/service-runtime/`。
 
 单独管理一个服务时，在动作后加 `load`、`login`、`signal` 或 `rtmp`。也可直接在前台运行可执行文件，按 `Ctrl+C` 退出。
 

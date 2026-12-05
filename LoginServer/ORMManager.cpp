@@ -1,6 +1,43 @@
 #include "ORMManager.h"
 #include <chrono>
+#include <cstdlib>
+#include <dlfcn.h>
+#include <filesystem>
 #include <stdexcept>
+
+namespace
+{
+void ConfigureMariaDbPlugins(MYSQL* connection)
+{
+    const char* overridePath = std::getenv("MARIADB_PLUGIN_DIR");
+    if (overridePath && *overridePath)
+    {
+        return;
+    }
+
+    Dl_info library{};
+    const void* mysqlInit = dlsym(RTLD_DEFAULT, "mysql_init");
+    if (!mysqlInit || dladdr(mysqlInit, &library) == 0 || !library.dli_fname)
+    {
+        return;
+    }
+
+    std::error_code error;
+    const auto libraryPath = std::filesystem::canonical(library.dli_fname, error);
+    if (error || libraryPath.filename().string().rfind("libmariadb.so", 0) != 0)
+    {
+        return;
+    }
+
+    // Debian packages install Connector/C plugins alongside libmariadb.so.
+    const auto pluginDir = libraryPath.parent_path() / "libmariadb3" / "plugin";
+    if (std::filesystem::is_directory(pluginDir, error) &&
+        mysql_options(connection, MYSQL_PLUGIN_DIR, pluginDir.c_str()) != 0)
+    {
+        throw std::runtime_error("cannot set MariaDB client plugin directory");
+    }
+}
+} // namespace
 
 std::unique_ptr<ORMManager> ORMManager::instance_ = nullptr;
 
@@ -15,6 +52,7 @@ ORMManager::ORMManager(const std::string& mysqlOptionsPath)
     {
         throw std::runtime_error("cannot set MySQL option file: " + mysqlOptionsPath);
     }
+    ConfigureMariaDbPlugins(connection.get());
     if (!mysql_real_connect(connection.get(), nullptr, nullptr, nullptr, nullptr, 0, nullptr, 0))
     {
         throw std::runtime_error(mysql_error(connection.get()));
@@ -91,12 +129,12 @@ bool ORMManager::insertClient(char const* name,
     return true;
 }
 
-bool ORMManager::updateClient(std::string const& _usercode, long _recentlyLogin)
+bool ORMManager::updateClient(const std::string& userCode, long loginTime, bool online)
 {
     std::string escapedCode{};
-    escapedCode.resize(_usercode.size() * 2 + 1);
+    escapedCode.resize(userCode.size() * 2 + 1);
     auto const length{mysql_real_escape_string(
-        &this->mysql_, escapedCode.data(), _usercode.data(), _usercode.size())};
+        &this->mysql_, escapedCode.data(), userCode.data(), userCode.size())};
     if (length == static_cast<unsigned long>(-1))
     {
         printf("Update failed: %s\n", mysql_error(&this->mysql_));
@@ -104,9 +142,18 @@ bool ORMManager::updateClient(std::string const& _usercode, long _recentlyLogin)
     }
     escapedCode.resize(length);
 
-    std::string const query{
-        "UPDATE clients SET USER_ONLINE = 1, USER_RECENTLY_LOGIN = " +
-        std::to_string(_recentlyLogin) + " WHERE USER_CODE = '" + escapedCode + "'"};
+    std::string query;
+    if (online)
+    {
+        query = "UPDATE clients SET USER_ONLINE = 1, USER_RECENTLY_LOGIN = " +
+                std::to_string(loginTime) + " WHERE USER_CODE = '" + escapedCode +
+                "' AND COALESCE(USER_ONLINE, 0) = 0";
+    }
+    else
+    {
+        query = "UPDATE clients SET USER_ONLINE = 0 WHERE USER_CODE = '" + escapedCode +
+                "' AND USER_ONLINE = 1 AND USER_RECENTLY_LOGIN = " + std::to_string(loginTime);
+    }
     if (mysql_query(&this->mysql_, query.c_str()))
     {
         printf("Update failed: %s\n", mysql_error(&this->mysql_));

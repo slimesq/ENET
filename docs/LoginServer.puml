@@ -14,15 +14,17 @@ hide empty members
 
 package "构建与入口" #F1F5F9 {
     class "CMakeLists.txt\n<size:11>LoginSvr · 编译本目录 5 个 .cpp</size>\n<size:11>链接 EdoyunNet、mysqlclient / mariadb</size>" as Build <<artifact>>
-    class "main.cpp\n<size:11>main()：EventLoop(1) → Create → Start</size>\n<size:11>getchar() 等待退出</size>" as Main <<artifact>>
+    class "main.cpp\n<size:11>main()：EventLoop(1) → Create → Start</size>\n<size:11>sigwait 等待 SIGINT / SIGTERM</size>" as Main <<artifact>>
     Build -[hidden]right- Main
 }
 
 package "登录服务与连接" #EDF5FF {
     class "LoginServer\n<size:11>LoginServer.h / LoginServer.cpp</size>" as LoginServer {
         - loop_: EventLoop*
-        - client_: unique_ptr<TcpClient>
-        {static} + Create(eventloop): shared_ptr<LoginServer>
+        - report_timer_: TimerId
+        {static} + Create(eventloop, config): shared_ptr<LoginServer>
+        + Start(ip, port): bool
+        + Stop(): void
         - OnConnect(socket): TcpConnection::Ptr
     }
     class "LoginConnection\n<size:11>LoginConnection.h / LoginConnection.cpp</size>" as LoginConnection {
@@ -35,13 +37,12 @@ package "登录服务与连接" #EDF5FF {
     }
     class "TcpClient\n<size:11>TcpClient.h / TcpClient.cpp</size>" as TcpClient {
         - sockfd_: int
-        - Monitor_info_: Monitor_body
-        + Create(): void
-        + Connect(ip, port): bool
-        + Close(): void
-        + getMonitorInfo(): void
-        # get_mem_usage(): void
-        # Send(data, size): void
+        - monitor_info_: Monitor_body
+        + Report(): void
+        - Connect(): void
+        - IsConnected(): bool
+        - Close(): void
+        - SampleMemoryUsage(): bool
     }
 }
 
@@ -54,7 +55,7 @@ package "数据库访问" #ECF9F5 {
         + UserLogin(usercode): std::optional<bool>
         + UserDestroy(usercode): void
         + insertClient(...): bool
-        + updateClient(usercode: std::string const&, recentlyLogin: long): bool
+        + updateClient(userCode: const std::string&, loginTime: long, online: bool = true): bool
         # selectClientByUsercode(usercode): std::optional<bool>
         # deleteClientByUsercode(usercode): void
     }
@@ -172,7 +173,7 @@ Build ..> MySqlApi : find_path / find_library
 LoginServer -up-|> TcpServer
 LoginConnection -up-|> TcpConnection
 LoginServer --> EventLoop : loop_ · 非拥有
-LoginServer *-- "1" TcpClient : client_
+LoginServer ..> TcpClient : Start 创建，由定时回调持有
 LoginServer ..> LoginConnection : OnConnect() 创建
 LoginServer ..> TaskScheduler : GetTaskScheduler().get()
 LoginConnection ..> BufferReader : 帧完整性检查 / Retrieve
@@ -191,9 +192,9 @@ PacketHead ..> Cmd : cmd 对应命令值
 RegisterResult ..> ResultCode : resultCode
 LoginResult ..> ResultCode : resultCode
 
-TcpClient *-- "1" MonitorBody : Monitor_info_
+TcpClient *-- "1" MonitorBody : monitor_info_
 TcpClient ..> LinuxApi : 采集内存并发送
-TcpClient ..> LoadBalance : Connect() / Send()
+TcpClient ..> LoadBalance : Report()
 ORMManager ..> MySqlApi : 连接句柄 mysql_ · 查询 / 写入 / 删除
 EventLoop ..> TaskScheduler : 调度器接口
 
@@ -201,7 +202,7 @@ LoginConnection -[hidden]down- PacketHead
 
 legend bottom left
   **关系** 实心菱形＝值成员或 unique_ptr 持有；实线箭头＝非拥有引用；虚线箭头＝依赖；空心三角＝继承。
-  **启动** main 创建 EventLoop(1)，再创建 LoginServer 并调用继承的 TcpServer::Start。
+  **启动** RunServer 创建 EventLoop(1) 后调用 LoginServer::Start 检查配置并监听。主线程等待退出信号。
   **接入** OnConnect 经 GetTaskScheduler 选择调度器并创建 LoginConnection。构造函数设置读回调，TcpServer 设置断开回调并登记连接后，由 StartEvents() 注册读事件。
   **报文** OnRead 循环调用 HandleMessage；完整报文按 Cmd 分派，不完整报文保留在 BufferReader。
   **固定字段** EdoyunNet/FixedString.h 负责写入后补零，并在字段内读到首个零字节或字段末尾。16 字节 IPv4 字段的最后一字节保留为零。
@@ -210,11 +211,10 @@ legend bottom left
   更新成功时填写 S_OK 和信令服务地址，更新失败时返回 SERVER_ERROR。失败应答的 IP 为空字符串，端口为 0。
   **注销** HandleDestroy → UserDestroy → deleteClientByUsercode；数据库操作为删除 clients 中的记录。
   **数据库** GetInstance 使用 call_once 创建单例；SQL 在 ORMManager.cpp 内执行 INSERT / SELECT / UPDATE / DELETE。
-  查询只读取 USER_ONLINE，释放结果集后按值返回查询状态和在线标记。
+  查询只读取 USER_ONLINE，释放结果集后按值返回查询状态和在线标记。登录连接关闭时释放它占用的在线标记。
   MySQL 连接参数来自 servers.conf 同目录的私有 mysql.cnf。
-  **上报** LoginServer 构造时创建 TcpClient；连接成功后立即上报，并通过 AddTimer 每 1000 ms 再次上报。
-  get_mem_usage 每次读取 /proc/meminfo 并调用 sysinfo，按 mem_unit 换算总量，再用 Monitor_body 上报。
-  定时回调返回 true 以重复执行。
+  **上报** LoginServer::Start 监听成功后创建 TcpClient，立即尝试上报，并注册每 1000 ms 调用 Report 的定时回调。
+  SampleMemoryUsage 读取 /proc/meminfo 并用 sysinfo 换算内存用量，由 Monitor_body 上报。Stop 移除定时器。
   覆盖 LoginServer 全部 11 个文件：4 个 class、7 个 struct、2 个 enum，共 13 个本地命名类型。
   图中列出登录服务实际使用的 API 和协议类型，外部依赖单独分组。
 endlegend

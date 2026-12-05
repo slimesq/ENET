@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdio>
 #include <exception>
+#include <utility>
 #define TIMEOUT 60
 
 LoginConnection::LoginConnection(TaskScheduler* scheduler, int socket,
@@ -21,6 +22,20 @@ LoginConnection::LoginConnection(TaskScheduler* scheduler, int socket,
         {
             std::fprintf(stderr, "LoginSvr: %s\n", error.what());
             return false;
+        }
+    });
+    this->SetCloseCallback([this](const std::shared_ptr<TcpConnection>&) {
+        if (logged_in_code_)
+        {
+            try
+            {
+                ORMManager::GetInstance(mysql_options_path_)
+                    ->updateClient(*logged_in_code_, logged_in_at_, false);
+            }
+            catch (const std::exception& error)
+            {
+                std::fprintf(stderr, "LoginSvr: session cleanup failed: %s\n", error.what());
+            }
         }
     });
 }
@@ -121,7 +136,11 @@ void LoginConnection::HandleLogin(packet_head const* data)
     UserLogin* login = (UserLogin*)data;
     uint64_t time = login->timestamp;
     printf("time: %ld\n", time);
-    if (IsTimeout(time))
+    if (logged_in_code_)
+    {
+        reply.resultCode = ALREADY_LOGIN;
+    }
+    else if (IsTimeout(time))
     {
         reply.resultCode = REQUEST_TIMEOUT;
     }
@@ -152,6 +171,8 @@ void LoginConnection::HandleLogin(packet_head const* data)
                         .count()};
                 if (orm->updateClient(code, nowTimestamp))
                 {
+                    logged_in_code_.emplace(std::move(code));
+                    logged_in_at_ = nowTimestamp;
                     printf("login \n");
                     reply.resultCode = S_OK;
                     reply.SetIp(signal_endpoint_.ip);
